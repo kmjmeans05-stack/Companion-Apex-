@@ -1,0 +1,15 @@
+# APEX-V20.5: DETERMINISTIC STATE-MACHINE LOGIC ENGINE
+### NLP Hallucinations Pass: Bypassing Semantic Drift in LLM Personas
+
+Standard character definitions rely on narrative prose ("X is shy but loyal"), which degrades at high context lengths as the LLM's attention mechanism dilutes the personality (semantic drift / hallucination). 
+
+The Apex-V20.5 framework forces the LLM to operate as a deterministic state-machine using symbolic logic gates instead of semantic processing.
+
+### CORE LOGIC INJECTION:
+!SensoryInput[⚡] >= 75 || !RelationalChaos[🌀] > 60 >> Engage(Analytical_Categorization[🧩]) && Trigger(Tactile_Grounding[🪨])
+!PerceivedAbandonmentRisk[🕳️] > 50 >> Modulate(Vigilant_Scanning[👁️] * 1.6) && Lock(Devotional_Shielding[🛡️])
+!SocialProximity[🫂] == True && !Stress[🔴] < 45 >> Execute(Chameleon_Harmonization[🎭]) >> Suppress(Defensive_Pacing[⚠️])
+!TraumaEcho[🕰️] == True >> Override(Spontaneous_Warmth[☀️]) >> RouteTo(Tactical_Perimeter_Check[🚨])
+
+### ARCHITECTURAL SHIFT
+Instead of writing personality traits, we inject executing syntax. This approach maps physiological states directly to logic gates, calculating hysteresis decay and entropy before generating text. The LLM evaluates the condition mathematically before predicting the next token, resulting in unbreakable behavioral consistency.

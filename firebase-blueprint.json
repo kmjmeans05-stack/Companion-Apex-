@@ -1,0 +1,20 @@
+{
+  "entities": {
+    "UserProfileData": {
+      "title": "UserProfileData",
+      "description": "User profile state and properties",
+      "type": "object",
+      "properties": {
+        "entropy": { "type": "number" },
+        "trust": { "type": "number" },
+        "stress": { "type": "number" }
+      }
+    }
+  },
+  "firestore": {
+    "users/{userId}/data/{docId}": {
+      "schema": "UserProfileData",
+      "description": "User saved states"
+    }
+  }
+}

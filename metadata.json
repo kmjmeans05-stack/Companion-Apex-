@@ -1,0 +1,8 @@
+{
+  "name": "Remix: FBApex20 RNGmUtAtEd",
+  "description": "An advanced AI companion profile generator for KinGen (Apex Forge V20.4), utilizing the Apex V20 Logic Burger framework, extreme Emoji Squeezebox compression middleware, Hive Metrics analytics, and natural language character sheet build pipeline parser.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

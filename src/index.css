@@ -1,0 +1,154 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  
+  /* Apex V20 Color Palette */
+  --color-apex-bg: #09090b;
+  --color-apex-surface: #18181b;
+  --color-apex-border: #27272a;
+  --color-apex-text: #f4f4f5;
+  --color-apex-muted: #a1a1aa;
+  
+  --color-apex-emerald-primary: #10b981;
+  --color-apex-emerald-glow: rgba(16, 185, 129, 0.2);
+  --color-apex-accent: #3b82f6;
+  --color-apex-danger: #ef4444;
+  --color-apex-warning: #f59e0b;
+}
+
+:root {
+  --bg-primary: var(--color-apex-bg);
+  --bg-surface: var(--color-apex-surface);
+  --text-primary: var(--color-apex-text);
+  --border-color: var(--color-apex-border);
+  color-scheme: dark;
+}
+
+body {
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #3f3f46;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #52525b;
+}
+
+/* Markdown styles */
+.markdown-body p {
+  margin-bottom: 1em;
+}
+.markdown-body p:last-child {
+  margin-bottom: 0;
+}
+.markdown-body code {
+  background-color: rgba(255, 255, 255, 0.1);
+  padding: 0.2em 0.4em;
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+.markdown-body pre {
+  padding: 1em;
+  border-radius: 0.5rem;
+  overflow-x: auto;
+  margin-bottom: 1em;
+}
+.markdown-body pre code {
+  background-color: transparent;
+  padding: 0;
+}
+.markdown-body ul {
+  list-style-type: disc;
+  padding-left: 1.5em;
+  margin-bottom: 1em;
+}
+.markdown-body ol {
+  list-style-type: decimal;
+  padding-left: 1.5em;
+  margin-bottom: 1em;
+}
+
+/* Stress Heatmap Baseline Recovery Decay & Heartbeat Pulse Animations */
+@keyframes apexHeatmapDecay {
+  0% {
+    opacity: 0.96;
+    filter: saturate(1.18) brightness(1.06);
+    transform: scale(1.012);
+  }
+  45% {
+    opacity: 0.64;
+    filter: saturate(0.72) brightness(0.94);
+    transform: scale(1.004);
+  }
+  100% {
+    opacity: 0.36;
+    filter: saturate(0.42) brightness(0.84);
+    transform: scale(1);
+  }
+}
+
+.apex-heatmap-contours {
+  transform-origin: center center;
+  transition: opacity 800ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 800ms cubic-bezier(0.22, 1, 0.36, 1);
+  opacity: 0.94;
+  filter: saturate(1.08) brightness(1.02);
+}
+
+.apex-heatmap-contours--decaying {
+  animation: apexHeatmapDecay 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.apex-heatmap-container {
+  --apex-pulse-scale: 1;
+  --apex-pulse-glow: 0;
+  --apex-ring-scale: 1;
+  --apex-ring-opacity: 0;
+  will-change: transform, filter;
+  transform: translateZ(0) scale(var(--apex-pulse-scale));
+  filter: drop-shadow(0 0 14px rgba(239, 68, 68, var(--apex-pulse-glow)));
+  transition: border-color 220ms ease;
+}
+
+.apex-heatmap-pulse-ring {
+  pointer-events: none;
+  will-change: transform, opacity;
+  transform: translateZ(0) scale(var(--apex-ring-scale));
+  opacity: var(--apex-ring-opacity);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .apex-heatmap-contours--decaying {
+    animation: none !important;
+    transition: opacity 250ms ease !important;
+    opacity: 0.42;
+  }
+  .apex-heatmap-container {
+    transform: none !important;
+    filter: none !important;
+  }
+  .apex-heatmap-pulse-ring {
+    transform: none !important;
+    opacity: 0 !important;
+  }
+}
+
+

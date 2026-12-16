@@ -1,0 +1,13 @@
+node_modules
+dist
+.aistudio
+.env
+.env.*
+!.env.example
+*.log
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+coverage
+.DS_Store
