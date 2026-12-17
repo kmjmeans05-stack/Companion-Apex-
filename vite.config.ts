@@ -16,6 +16,23 @@ export default defineConfig(({mode}) => {
         '@': path.resolve(__dirname, '.'),
       },
     },
+    optimizeDeps: {
+      include: [
+        'react',
+        'react-dom',
+        'lucide-react',
+        'motion/react',
+        'd3',
+        'recharts',
+        'zustand',
+        'idb-keyval',
+        'lz-string',
+        'react-markdown',
+        'clsx',
+        'tailwind-merge',
+        'mersenne-twister',
+      ],
+    },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modifyâfile watching is disabled to prevent flickering during agent edits.

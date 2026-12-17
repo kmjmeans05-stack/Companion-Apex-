@@ -57,6 +57,17 @@ export interface WeightMutationResult {
   isAnomaly: boolean;
 }
 
+export interface SigmoidWeightOverrides {
+  gatingSourceMode?: 'hardcoded_baseline' | 'deterministic_custom' | 'stochastic_hybrid';
+  deterministicGatingMode?: 'deterministic_custom' | 'stochastic_hybrid';
+  customNoiseFloor?: number;
+  sigmoidMidpoint?: number;
+  anomalyTriggerCutoff?: number;
+  anomalyDecayRate?: number;
+  anomalyPreserveRate?: number;
+  baseVarianceNoise?: number;
+}
+
 export function evaluateSigmoidWeight(
   baseWeight: number,
   affinityMultiplier: number,
@@ -65,25 +76,59 @@ export function evaluateSigmoidWeight(
   randomFn: () => number,
   isLegendary: boolean,
   enableRareAnomalyPenalty: boolean,
-  traitId: string
+  traitId: string,
+  overrides?: SigmoidWeightOverrides
 ): WeightMutationResult {
-  const adjustedSigma = calculateBaseSigma(sValue, sigmoidKValue);
-  const epsilon = randomNormal(randomFn, 0, adjustedSigma, sigmoidKValue);
+  const sourceMode = overrides?.gatingSourceMode;
+  const isHardcodedBaseline = sourceMode === 'hardcoded_baseline';
+  const gatingMode: 'deterministic_custom' | 'stochastic_hybrid' = isHardcodedBaseline
+    ? 'stochastic_hybrid'
+    : sourceMode === 'deterministic_custom' || sourceMode === 'stochastic_hybrid'
+      ? sourceMode
+      : (overrides?.deterministicGatingMode ?? 'stochastic_hybrid');
+  const noiseFloor = Math.max(0, Math.min(0.3, overrides?.customNoiseFloor ?? 0.05));
+  const baseNoise = isHardcodedBaseline ? undefined : overrides?.baseVarianceNoise;
+  const adjustedSigma =
+    typeof baseNoise === 'number'
+      ? Math.max(0.005, baseNoise * (0.5 + (1 - sValue)) * (5.0 / Math.max(1, sigmoidKValue)))
+      : calculateBaseSigma(sValue, sigmoidKValue);
+
+  let epsilon: number;
+  if (gatingMode === 'deterministic_custom') {
+    if (noiseFloor === 0) {
+      epsilon = 0;
+    } else {
+      const rawEps = randomNormal(randomFn, 0, Math.min(adjustedSigma, noiseFloor), sigmoidKValue);
+      epsilon = Math.max(-noiseFloor, Math.min(noiseFloor, rawEps));
+    }
+  } else {
+    epsilon = randomNormal(randomFn, 0, adjustedSigma, sigmoidKValue);
+  }
+
   const W_raw = baseWeight * affinityMultiplier + epsilon;
 
-  const dynamicMidpoint = 0.5 + (epsilon * 0.1);
+  const configuredMidpoint = isHardcodedBaseline ? 0.5 : (overrides?.sigmoidMidpoint ?? 0.5);
+  const dynamicMidpoint =
+    gatingMode === 'deterministic_custom'
+      ? configuredMidpoint
+      : configuredMidpoint + epsilon * 0.1;
   const W_final = 1 / (1 + Math.exp(-sigmoidKValue * (W_raw - dynamicMidpoint)));
 
   let W_final_prime = W_final;
   let mutatedLog: string | undefined;
 
-  const RARE_ANOMALY = isLegendary || randomFn() < 0.05;
+  const preserveRate = isHardcodedBaseline ? 0.05 : (overrides?.anomalyPreserveRate ?? 0.05);
+  const triggerCutoff = isHardcodedBaseline ? 0.9 : (overrides?.anomalyTriggerCutoff ?? 0.9);
+  const decayRate = isHardcodedBaseline ? 3.0 : (overrides?.anomalyDecayRate ?? 3.0);
+
+  const RARE_ANOMALY =
+    isLegendary || (gatingMode === 'stochastic_hybrid' && randomFn() < preserveRate);
   if (RARE_ANOMALY) {
     W_final_prime = W_final;
-    mutatedLog = `Anomaly preserved for ${traitId}`;
-  } else if (W_final >= 0.9 && enableRareAnomalyPenalty) { 
-    W_final_prime = W_final * Math.exp(-3 * (W_final - 0.9)); 
-    mutatedLog = `Penalty applied to ${traitId}`;
+    mutatedLog = `Anomaly preserved for ${traitId} (mode=${sourceMode ?? gatingMode}, p=${preserveRate.toFixed(2)})`;
+  } else if (W_final >= triggerCutoff && enableRareAnomalyPenalty) {
+    W_final_prime = W_final * Math.exp(-decayRate * (W_final - triggerCutoff));
+    mutatedLog = `Penalty applied to ${traitId} (cutoff=${triggerCutoff.toFixed(2)}, λ=${decayRate.toFixed(1)})`;
   }
 
   return {

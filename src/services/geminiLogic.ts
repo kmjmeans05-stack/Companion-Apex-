@@ -117,9 +117,20 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 4, initialDelay =
 
 export async function generateRandomTraits(currentTraits?: any, options?: any, rngOptions?: any) {
   const fixedRNGModel = "gemini-3.7-flash";
+  const requestedGenderPref = options?.genderPreference || 'any';
+  const genderDirective =
+    requestedGenderPref === 'male'
+      ? '\n[COMPANION_GENDER_DIRECTIVE]: Generate a MALE companion (gender: "Male", he/him pronouns, authentic male name) with full psychological depth and equal trait possibilities.'
+      : requestedGenderPref === 'female'
+        ? '\n[COMPANION_GENDER_DIRECTIVE]: Generate a FEMALE companion (gender: "Female", she/her pronouns, authentic female name) with full psychological depth and equal trait possibilities.'
+        : requestedGenderPref === 'non-binary'
+          ? '\n[COMPANION_GENDER_DIRECTIVE]: Generate a NON-BINARY companion (gender: "Non-Binary", they/them pronouns, fitting name) with full psychological depth and equal trait possibilities.'
+          : '\n[COMPANION_GENDER_DIRECTIVE]: Choose freely with equal probability among Male, Female, or Non-Binary companion genders and set the "gender" field to "Male", "Female", or "Non-Binary".';
+
   const context = currentTraits ? `
 CURRENT IDENTITY/PSYCHOLOGY CONTEXT:
 - Name: ${currentTraits.name}
+- Gender: ${currentTraits.gender || 'Unspecified'}
 - Age: ${currentTraits.age}
 - Location: ${currentTraits.location}
 - Role: ${currentTraits.role}
@@ -145,7 +156,7 @@ CURRENT IDENTITY/PSYCHOLOGY CONTEXT:
   const matrixContext = activeMatrix.length > 0 ? `\n[EVOLUTIONARY MATRIX INJECT]: Active Traits -> ${activeMatrix.map(t => `${t.phenotype} (${t.category})`).join(', ')}` : '';
 
   const prompt = promptRegistry.generateRandomTraitsPrompt
-    .replace('{{THEME_CONTEXT}}', themeContext)
+    .replace('{{THEME_CONTEXT}}', themeContext + genderDirective)
     .replace('{{CONTEXT}}', context + matrixContext)
     .replace('{{MIN_TRAITS}}', (rngOptions?.minTraits || 5).toString())
     .replace('{{MAX_TRAITS}}', (rngOptions?.maxTraits || 12).toString());
@@ -164,6 +175,7 @@ CURRENT IDENTITY/PSYCHOLOGY CONTEXT:
         type: Type.OBJECT,
         properties: {
           name: { type: Type.STRING },
+          gender: { type: Type.STRING },
           age: { type: Type.STRING },
           location: { type: Type.STRING },
           role: { type: Type.STRING },
@@ -201,7 +213,7 @@ CURRENT IDENTITY/PSYCHOLOGY CONTEXT:
             }
           }
         },
-        required: ["name", "age", "location", "role", "mbti", "enneagram", "instinct", "alignment", "archetype1", "archetype2", "archetype3", "motivation", "fear", "hobbies", "dislikes", "quirks", "relationships", "hyper_specific_emojis", "correlated_logics", "generatedTraits"]
+        required: ["name", "gender", "age", "location", "role", "mbti", "enneagram", "instinct", "alignment", "archetype1", "archetype2", "archetype3", "motivation", "fear", "hobbies", "dislikes", "quirks", "relationships", "hyper_specific_emojis", "correlated_logics", "generatedTraits"]
       }
     }
   }));
@@ -409,6 +421,13 @@ export async function executeAPEXGeneration(traits: any, kingenTips: string, opt
 
     [USER_PROVIDED_TRAITS]
     ${JSON.stringify(filteredTraits)}
+    ${filteredTraits.hexaco || filteredTraits.mbtiFunctions || filteredTraits.dynamicStateSummary || filteredTraits.behavioralCausalityMap?.compilerDirectiveBlock ? `
+    [PSYCHOLOGY_GENOME_AND_BEHAVIORAL_CAUSALITY]
+    ${filteredTraits.mbtiFunctions ? `- MBTI Cognitive Stack: ${filteredTraits.mbtiFunctions}` : ''}
+    ${filteredTraits.hexaco ? `- HEXACO 6-Axis Profile: ${filteredTraits.hexaco}` : ''}
+    ${filteredTraits.dynamicStateSummary ? `- Dynamic Enneagram Health & Arrow: ${filteredTraits.dynamicStateSummary}` : ''}
+    ${filteredTraits.behavioralCausalityMap?.compilerDirectiveBlock ? `\n${filteredTraits.behavioralCausalityMap.compilerDirectiveBlock}` : ''}
+    ` : ''}
     ${cognitiveInjection}
     ${activeMatrixInject}
     ${alInject}

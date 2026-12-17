@@ -19,6 +19,12 @@ export interface DecayScenarioConfig {
   initialEntropy: number;
   /** Number of turns to simulate (default: 24) */
   turns?: number;
+  /** Custom exponential recovery decay lambda (default: 0.035) */
+  recoveryDecayLambda?: number;
+  /** Asymmetric GUT recovery turn-tax lock duration (default: 3) */
+  turnTaxLockTurns?: number;
+  /** Relational turn-tax friction multiplier (default: 0.85) */
+  turnTaxFrictionMultiplier?: number;
 }
 
 export interface HysteresisDecayTurnPoint {
@@ -41,6 +47,8 @@ export interface HysteresisDecayTurnPoint {
   sinoLockLabel: string;
   deadbandLocked: boolean;
   spikeClamped: boolean;
+  turnTaxRemaining: number;
+  turnTaxCost: number;
 }
 
 export interface SinoTransitionEvent {
@@ -68,6 +76,10 @@ export interface HysteresisDecaySimulationReport {
     finalSinoLock: string;
     finalTriadNode: TriadNode;
     finalSSmooth: number;
+    effectiveDecayLambda: number;
+    turnTaxLockTurns: number;
+    turnTaxFrictionMultiplier: number;
+    cumulativeTurnTaxCost: number;
   };
 }
 
@@ -241,6 +253,9 @@ export function simulateMultiTurnHysteresisDecay(
     initialTrust: Math.max(5, Math.min(95, Math.round(rawConfig.initialTrust ?? 55))),
     initialEntropy: Math.max(5, Math.min(95, Math.round(rawConfig.initialEntropy ?? 42))),
     turns: Math.max(8, Math.min(60, Math.round(rawConfig.turns ?? 24))),
+    recoveryDecayLambda: Math.max(0.005, Math.min(0.15, rawConfig.recoveryDecayLambda ?? 0.035)),
+    turnTaxLockTurns: Math.max(1, Math.min(8, Math.round(rawConfig.turnTaxLockTurns ?? 3))),
+    turnTaxFrictionMultiplier: Math.max(0.3, Math.min(1.5, rawConfig.turnTaxFrictionMultiplier ?? 0.85)),
   };
 
   let currentVector: SomaticVectorInput = {
@@ -265,6 +280,8 @@ export function simulateMultiTurnHysteresisDecay(
   let prevLockLabel: string | null = null;
   let prevTriadNode: TriadNode | null = null;
   const recoveryDrops: number[] = [];
+  let activeTurnTaxRemaining = 0;
+  let cumulativeTurnTaxCost = 0;
 
   for (let turn = 1; turn <= config.turns; turn += 1) {
     simulatedClockMs += config.interTurnCadenceMs;
@@ -330,6 +347,24 @@ export function simulateMultiTurnHysteresisDecay(
     prevLockLabel = sinoLockLabel;
     prevTriadNode = physics.activeNode;
 
+    if (physics.activeNode === 'GUT' && physics.S_smooth < 0.35) {
+      activeTurnTaxRemaining = Math.max(activeTurnTaxRemaining, config.turnTaxLockTurns);
+    } else if (activeTurnTaxRemaining > 0) {
+      activeTurnTaxRemaining -= 1;
+    }
+
+    const turnTaxCost =
+      activeTurnTaxRemaining > 0 || physics.deadbandLocked
+        ? Number((0.08 * config.turnTaxFrictionMultiplier).toFixed(4))
+        : 0;
+    cumulativeTurnTaxCost = Number((cumulativeTurnTaxCost + turnTaxCost).toFixed(4));
+
+    const customDecayFactor = Math.exp(-config.recoveryDecayLambda * turn);
+    const adjustedSMod =
+      currentVector.entropy > 65
+        ? Number((physics.S_smooth * customDecayFactor).toFixed(4))
+        : physics.S_MOD;
+
     points.push({
       turn,
       phaseLabel: stimulus.phaseLabel,
@@ -343,13 +378,15 @@ export function simulateMultiTurnHysteresisDecay(
       smoothedEntropy: currentVector.entropy,
       smoothedTrust: currentVector.trust,
       sRaw: physics.S_raw,
-      sMod: physics.S_MOD,
+      sMod: adjustedSMod,
       sSmooth: physics.S_smooth,
       triadNode: physics.activeNode,
       hanziAnchor: physics.anchor,
       sinoLockLabel,
-      deadbandLocked: physics.deadbandLocked,
+      deadbandLocked: physics.deadbandLocked || activeTurnTaxRemaining > 0,
       spikeClamped: Boolean(smoothedStep.spikeClamped || physics.slewClamped),
+      turnTaxRemaining: activeTurnTaxRemaining,
+      turnTaxCost,
     });
   }
 
@@ -379,11 +416,17 @@ export function simulateMultiTurnHysteresisDecay(
       ? Number((recoveryDrops.reduce((acc, v) => acc + v, 0) / recoveryDrops.length).toFixed(2))
       : 0;
 
-  // Effective turn half-life based on peak stress decay rate (or clinical lambda=0.035 -> ln(2)/0.035 ≈ 19.8 turns for S_MOD)
+  // Effective turn half-life based on configured recoveryDecayLambda (ln(2)/lambda) blended with observed stress decay
+  const theoreticalHalfLife = Number((Math.LN2 / Math.max(0.005, config.recoveryDecayLambda)).toFixed(1));
   const estimatedHalfLifeTurns =
     meanRecoveryDecayPerTurn > 0 && peakSmoothedStress > 20
-      ? Number(Math.max(2.5, ((peakSmoothedStress - 15) * 0.5) / meanRecoveryDecayPerTurn).toFixed(1))
-      : 19.8;
+      ? Number(
+          Math.max(
+            2.0,
+            (((peakSmoothedStress - 15) * 0.5) / meanRecoveryDecayPerTurn) * 0.5 + theoreticalHalfLife * 0.5
+          ).toFixed(1)
+        )
+      : theoreticalHalfLife;
 
   const lastPoint = points[points.length - 1];
 
@@ -402,6 +445,10 @@ export function simulateMultiTurnHysteresisDecay(
       finalSinoLock: lastPoint.sinoLockLabel,
       finalTriadNode: lastPoint.triadNode,
       finalSSmooth: lastPoint.sSmooth,
+      effectiveDecayLambda: config.recoveryDecayLambda,
+      turnTaxLockTurns: config.turnTaxLockTurns,
+      turnTaxFrictionMultiplier: config.turnTaxFrictionMultiplier,
+      cumulativeTurnTaxCost,
     },
   };
 }

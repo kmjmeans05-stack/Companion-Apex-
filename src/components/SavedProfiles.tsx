@@ -9,6 +9,7 @@ import { useGeneratorStore } from '../store/generatorStore';
 import { ApexMemoryPruner, PruneStats } from '../services/apexMemoryPruner';
 import { migrateToApexHive204 } from '../services/schemaMigration';
 import { sanitizeExportFilename, triggerTextDownload } from '../utils/fileDownloader';
+import { StateSnapshotTimeline } from './StateSnapshotTimeline';
 
 interface SavedProfilesProps {
   setProfile: (profile: any) => void;
@@ -23,7 +24,7 @@ export function SavedProfiles({ setProfile, setTraits, setActiveTab, setHistory,
   const [selectedProfileVersions, setSelectedProfileVersions] = useState<any[] | null>(null);
   const [loadingVersions, setLoadingVersions] = useState(false);
   const [manifestStatus, setManifestStatus] = useState<string>('');
-  const [internalTab, setInternalTab] = useState<'profiles' | 'generations' | 'synclog'>('profiles');
+  const [internalTab, setInternalTab] = useState<'profiles' | 'generations' | 'snapshots' | 'synclog'>('profiles');
   const [isPruning, setIsPruning] = useState(false);
   const [pruneStats, setPruneStats] = useState<PruneStats | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -349,22 +350,28 @@ export function SavedProfiles({ setProfile, setTraits, setActiveTab, setHistory,
     <div className="max-w-4xl mx-auto space-y-6">
       <IntegrityMonitor />
 
-      <div className="flex border-b border-zinc-800">
+      <div className="flex flex-wrap border-b border-zinc-800">
         <button
           onClick={() => setInternalTab('profiles')}
-          className={`px-6 py-3 font-mono text-sm uppercase tracking-wider transition-colors ${internalTab === 'profiles' ? 'border-b-2 border-emerald-500 text-emerald-400 font-bold' : 'text-zinc-500 hover:text-zinc-300'}`}
+          className={`px-5 py-3 font-mono text-xs sm:text-sm uppercase tracking-wider transition-colors whitespace-nowrap ${internalTab === 'profiles' ? 'border-b-2 border-emerald-500 text-emerald-400 font-bold' : 'text-zinc-500 hover:text-zinc-300'}`}
         >
           Saved Profiles
         </button>
         <button
           onClick={() => setInternalTab('generations')}
-          className={`px-6 py-3 font-mono text-sm uppercase tracking-wider transition-colors ${internalTab === 'generations' ? 'border-b-2 border-amber-500 text-amber-400 font-bold' : 'text-zinc-500 hover:text-zinc-300'}`}
+          className={`px-5 py-3 font-mono text-xs sm:text-sm uppercase tracking-wider transition-colors whitespace-nowrap ${internalTab === 'generations' ? 'border-b-2 border-amber-500 text-amber-400 font-bold' : 'text-zinc-500 hover:text-zinc-300'}`}
         >
           Generation History
         </button>
         <button
+          onClick={() => setInternalTab('snapshots')}
+          className={`px-5 py-3 font-mono text-xs sm:text-sm uppercase tracking-wider transition-colors whitespace-nowrap ${internalTab === 'snapshots' ? 'border-b-2 border-cyan-500 text-cyan-400 font-bold' : 'text-zinc-500 hover:text-zinc-300'}`}
+        >
+          Entropy Snapshots
+        </button>
+        <button
           onClick={() => setInternalTab('synclog')}
-          className={`px-6 py-3 font-mono text-sm uppercase tracking-wider transition-colors ${internalTab === 'synclog' ? 'border-b-2 border-blue-500 text-blue-400 font-bold' : 'text-zinc-500 hover:text-zinc-300'}`}
+          className={`px-5 py-3 font-mono text-xs sm:text-sm uppercase tracking-wider transition-colors whitespace-nowrap ${internalTab === 'synclog' ? 'border-b-2 border-blue-500 text-blue-400 font-bold' : 'text-zinc-500 hover:text-zinc-300'}`}
         >
           Sync Log
         </button>
@@ -731,6 +738,19 @@ export function SavedProfiles({ setProfile, setTraits, setActiveTab, setHistory,
              </table>
           </div>
         </div>
+      )}
+
+      {internalTab === 'snapshots' && (
+        <StateSnapshotTimeline
+          onRestoreProfile={(restoredProfile, restoredTraits) => {
+            setProfile(restoredProfile);
+            if (restoredTraits && Object.keys(restoredTraits).length > 0) {
+              setTraits(restoredTraits);
+            }
+            setHistory([restoredProfile]);
+            setCurrentIndex(0);
+          }}
+        />
       )}
 
     </div>

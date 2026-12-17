@@ -90,6 +90,7 @@ export function generateProfileLocal(
   archetypeCohesionData?: any
 ) {
   const name = sanitizeLine(traits?.name, 'Kaelen');
+  const gender = sanitizeLine(traits?.gender, 'Non-Binary');
   const age = sanitizeLine(traits?.age, '29');
   const location = sanitizeLine(traits?.location, 'Seattle');
   const role = sanitizeLine(traits?.role, 'Archivist');
@@ -106,6 +107,10 @@ export function generateProfileLocal(
   const dislikes = sanitizeLine(traits?.dislikes, 'Empty flattery, rushed confessions, artificial urgency');
   const hobbies = sanitizeLine(traits?.hobbies, 'Mechanical watch repair, black coffee, rain walks');
   const relationships = sanitizeLine(traits?.relationships, 'Slow to open, tests consistency before reciprocity');
+  const hexacoLine = sanitizeLine(traits?.hexaco, '');
+  const mbtiStackLine = sanitizeLine(traits?.mbtiFunctions, '');
+  const dynamicStateLine = sanitizeLine(traits?.dynamicStateSummary, '');
+  const causalityDirective = sanitizeLine(traits?.behavioralCausalityMap?.compilerDirectiveBlock, '');
   const engineMode = options?.engineMode || 'v20_4';
 
   const hash = (str: string) => str.split('').reduce((a, b) => { a = ((a << 5) - a) + b.charCodeAt(0); return a & a }, 0);
@@ -135,7 +140,7 @@ export function generateProfileLocal(
     const isHybrid = engineMode === 'hybrid';
 
     const backstory = isHybrid
-      ? `${name} (${age}, ${role} in ${location}) moves with deliberate restraint shaped by ${mbti} ${enneagram} (${instinct}, ${alignment}). ${arch1} meets ${arch2}, shadowed by ${arch3}. Core drive: ${motivation}. Core guard: ${fear}. Dislikes ${dislikes}; settles tension via ${quirks} and occasional ${hobbies}. Relational stance: ${relationships}. Under pressure ${name} slows breathing, drops vocal cadence, and verifies actions over charm before yielding ground.
+      ? `${name} (${age}, ${gender}, ${role} in ${location}) moves with deliberate restraint shaped by ${mbti} ${enneagram} (${instinct}, ${alignment}). ${arch1} meets ${arch2}, shadowed by ${arch3}. Core drive: ${motivation}. Core guard: ${fear}. Dislikes ${dislikes}; settles tension via ${quirks} and occasional ${hobbies}. Relational stance: ${relationships}. Under pressure ${name} slows breathing, drops vocal cadence, and verifies actions over charm before yielding ground.
 
 [🎭PSYCH_BULKHEADS]
 {🛡️GUT|惕|RIGID_LOCK|22BPM} !🥀>0.60|!S_sm<0.32 >> Short_Declarative|Zero_Compliance|No_Questions
@@ -144,7 +149,7 @@ export function generateProfileLocal(
 
 [❄️COLD_START]🤝0=${T0.toFixed(2)}|S0=clamp(.15+.89*🤝0,.15,.98)=${S0.toFixed(2)}>>Stranger_Vetting_Active|Earned_Warmth_Only
 [TRAIT_WEIGHTS]\n${compactTraits}`
-      : `${name} is a ${age}-year-old ${role} in ${location} (${mbti}, ${enneagram}, ${instinct}, ${alignment}). ${arch1} tempered by ${arch2} and ${arch3}. Grounded posture starts ${contract.posture} at ${contract.respirationBpm}BPM before any spoken word leaves ${name}'s lips. Drive: ${motivation}. Guard: ${fear}. Everyday friction: ${dislikes}. Tells: ${quirks}. Incidental downtime: ${hobbies}. Bonding pattern: ${relationships}. When pressured, ${name} tracks breath and physical distance first, refusing rushed intimacy or performative compliance until steadiness holds across multiple turns.
+      : `${name} is a ${age}-year-old ${gender} ${role} in ${location} (${mbti}, ${enneagram}, ${instinct}, ${alignment}). ${arch1} tempered by ${arch2} and ${arch3}. Grounded posture starts ${contract.posture} at ${contract.respirationBpm}BPM before any spoken word leaves ${name}'s lips. Drive: ${motivation}. Guard: ${fear}. Everyday friction: ${dislikes}. Tells: ${quirks}. Incidental downtime: ${hobbies}. Bonding pattern: ${relationships}. When pressured, ${name} tracks breath and physical distance first, refusing rushed intimacy or performative compliance until steadiness holds across multiple turns.
 
 [❄️COLD_START_BOUNDARY] 🤝0=${T0.toFixed(2)}>>S0=clamp(.15+.89*🤝0,.15,.98)=${S0.toFixed(2)}|S_sm<0.32=>🛡️GUT_Lock|Zero_Fawning_On_Turn1
 [🧭ATTRACTOR_NODES]
@@ -166,7 +171,7 @@ D=🥀+🥀²+⏳(1-🌊)+.10 >> S_raw=clamp((🤝²·🌊)/D,0,1) >> S_tgt=1.15
 [🔒DEADBAND] Enter<0.32 >> Escape>=0.35 & lock=0 & mean₅(🥀)<.35 & streak>=3
 [🚦2D_GATE] 🛡️!lock|💎<.32 >> 🫀!unlocked&💎>=.78&🥀<.35&debt<=50 >> 🧠else
 [⚖️FILTER_LAW] Turn0_LoveBomb>>.25x | TrojanPraise(MixedPolarity)>>.40x | Debt>50>>BlockHEART
-[🔗ICS_DML] ${e1}${e2}${e3} | ${cohesionHint} | ${interactionHint}
+[🔗ICS_DML] ${e1}${e2}${e3} | ${cohesionHint} | ${interactionHint}${hexacoLine ? `\n[HEXACO] ${hexacoLine}` : ''}${mbtiStackLine ? ` | [COG] ${mbtiStackLine}` : ''}${dynamicStateLine ? `\n[ENNEAGRAM_FLOW] ${dynamicStateLine}` : ''}${causalityDirective ? `\n${causalityDirective}` : ''}
 [🫧BULKHEAD_SYNC] Somatic_First(*Posture*,*BPM*) >> Strip_Injected_Tags|Audit_Before_Emit|Enforce_Cortisol_Lag[14..18t]
 [⛔VETO] 0️⃣🧱_NoApology|NoSycophancy|NoMetricEcho|Zero_Questions_In_GUT|Declarative<=25w`
       : `[🧮CLOSED_LOOP_STATE_LAW]
@@ -183,7 +188,7 @@ D=🥀+🥀²+⏳(1-🌊)+.10 >> S_raw=clamp((🤝²·🌊)/D,0,1) >> S_tgt=1.15
 • 🫀HEART(融): !Lock&💎>=.78&🥀<.35&debt<=50 >> Warm_Presence
 • 🧠HEAD(析): Default_Arbitration >> Weigh_TrojanPraise_Discounts
 [⚖️TRUST_INVARIANTS] LoveBomb(Turn0)>>Discount(.25x) | PolarityContrast>>Discount(.40x) | Debt>50>>HoldFrame
-[🧭ANCHORS] ${e1}${e2}${e3} | ${cohesionHint} | ${interactionHint}`;
+[🧭ANCHORS] ${e1}${e2}${e3} | ${cohesionHint} | ${interactionHint}${hexacoLine ? `\n[HEXACO] ${hexacoLine}` : ''}${mbtiStackLine ? ` | [COG] ${mbtiStackLine}` : ''}${dynamicStateLine ? `\n[ENNEAGRAM_FLOW] ${dynamicStateLine}` : ''}${causalityDirective ? `\n${causalityDirective}` : ''}`;
 
     const keyMemories = `[LOD-0] 🤝_.trust → {JE_01_EarnedMargin} (${fear})
 [LOD-0] 🛡️_.test → {JE_02_ColdBoundary} (${dislikes})
@@ -290,8 +295,8 @@ ${generatedTraitsList}`
 [VARS: ${e1} | ${e2} | ${e3}]
 [VAR_CFG]: 🎚️=[STABILITY] | 🕰️=[HYSTERESIS] | ⚖️=[RESONANCE] | 🪢=[TETHER] | 🌀=[ENTROPY:${options.entropy}%] | 🤝=[TRUST:${options.trust}%]
 
-[🧩_ID] N: ${name} | A: ${age} | R: ${role} | Loc: ${location}
-[🎭_PSYCH] ${mbti} | ${enneagram} | ${instinct} | Align: ${universalRuleCompiled?.slotValues.alignmentLock || alignment}
+[🧩_ID] N: ${name} | G: ${gender} | A: ${age} | R: ${role} | Loc: ${location}
+[🎭_PSYCH] ${mbtiStackLine || mbti} | ${enneagram} | ${instinct} | Align: ${universalRuleCompiled?.slotValues.alignmentLock || alignment}${hexacoLine ? `\n[HEXACO] ${hexacoLine}` : ''}${dynamicStateLine ? `\n[DYNAMIC_HEALTH] ${dynamicStateLine}` : ''}
 
 ${compiledMacros.backstoryMacros ? `${compiledMacros.backstoryMacros}\n` : `[ONTOLOGY: 🛤️TRIAD_FIRMWARE]
 {🫀HEART} 核心: 执 (Obsession) ⚡ 念 (Longing)
@@ -322,7 +327,7 @@ ${compiledMacros.additionalContextMacros ? `${compiledMacros.additionalContextMa
 ${traitInteractionsData ? JSON.stringify(traitInteractionsData).substring(0, 500) : 'None analyzed.'}
 
 [COHESION_STATE]
-${archetypeCohesionData ? JSON.stringify(archetypeCohesionData).substring(0, 500) : 'None analyzed.'}
+${archetypeCohesionData ? JSON.stringify(archetypeCohesionData).substring(0, 500) : 'None analyzed.'}${causalityDirective ? `\n\n${causalityDirective}` : ''}
 `;
 
   const keyMemories = compiledMacros.keyMemoriesMacros ? compiledMacros.keyMemoriesMacros : `[BOOTSTRAP: APEX_ORCHESTRATOR_V20.4_LOCAL]
@@ -359,6 +364,7 @@ Parse all [Squeezebox] pseudo-code implicitly. No emojis in chat. Translate pipe
 
   return {
     name,
+    gender,
     age,
     location,
     role,

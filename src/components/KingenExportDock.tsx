@@ -30,6 +30,14 @@ import {
 import { parseKingenMarkdownOrJson } from '../utils/kingenReverseCompiler';
 import { useGeneratorStore } from '../store/generatorStore';
 import { copyTextSafe, sanitizeExportFilename, triggerTextDownload } from '../utils/fileDownloader';
+import {
+  attachMarkdownAttestationSeal,
+  verifyMarkdownAttestationSeal,
+  createCryptographicAttestation,
+  verifyCryptographicAttestation,
+} from '../services/cryptoAttestationService';
+import { TraitEntropyArchiveModal } from './TraitEntropyArchiveModal';
+import { Tooltip } from './Tooltip';
 
 interface KingenExportDockProps {
   profile: any;
@@ -46,6 +54,7 @@ export function KingenExportDock({ profile, traits, onUpdateProfile }: KingenExp
   const [squeezeLog, setSqueezeLog] = useState<string | null>(null);
   const [selectedDayOverride, setSelectedDayOverride] = useState<string>('');
   const [showImportModal, setShowImportModal] = useState(false);
+  const [showTraitEntropyArchiveModal, setShowTraitEntropyArchiveModal] = useState(false);
   const [rawImportInput, setRawImportInput] = useState('');
   const [importStatus, setImportStatus] = useState<string | null>(null);
 
@@ -68,32 +77,48 @@ export function KingenExportDock({ profile, traits, onUpdateProfile }: KingenExp
   };
 
   const handleCopyAllMarkdown = async () => {
-    const markdown = exportKingenReadyText(profile, traits);
-    await copyTextSafe(markdown);
+    const rawMarkdown = exportKingenReadyText(profile, traits);
+    const optInFb = Boolean(useGeneratorStore.getState().options.enableFirebaseSync);
+    const { attestedMarkdown, seal } = await attachMarkdownAttestationSeal(rawMarkdown, optInFb);
+    await copyTextSafe(attestedMarkdown);
     useGeneratorStore.getState().recordEngineMilestone('profile_exported');
     setCopiedKey('all_markdown');
-    setTimeout(() => setCopiedKey(null), 2000);
+    setSqueezeLog(`Copied Markdown with SHA-256 attestation seal (${seal.payloadSha256.slice(0, 14)}…)`);
+    setTimeout(() => {
+      setCopiedKey(null);
+      setSqueezeLog(null);
+    }, 2600);
   };
 
-  const handleDownloadMarkdown = () => {
-    const markdown = exportKingenReadyText(profile, traits);
+  const handleDownloadMarkdown = async () => {
+    const rawMarkdown = exportKingenReadyText(profile, traits);
+    const optInFb = Boolean(useGeneratorStore.getState().options.enableFirebaseSync);
+    const { attestedMarkdown, seal } = await attachMarkdownAttestationSeal(rawMarkdown, optInFb);
     const safeName = sanitizeExportFilename(traits?.name || profile?.name || 'character_profile');
-    triggerTextDownload(markdown, `${safeName}_kingen.md`, 'text/markdown;charset=utf-8');
+    triggerTextDownload(attestedMarkdown, `${safeName}_kingen.md`, 'text/markdown;charset=utf-8');
     useGeneratorStore.getState().recordEngineMilestone('profile_exported');
-    setSqueezeLog(`Exported KinGen Markdown file: ${safeName}_kingen.md`);
-    setTimeout(() => setSqueezeLog(null), 3000);
+    setSqueezeLog(
+      `Exported SHA-256 attested Markdown (${seal.payloadSha256.slice(0, 14)}…): ${safeName}_kingen.md`
+    );
+    setTimeout(() => setSqueezeLog(null), 3500);
   };
 
-  const handleDownloadJson = () => {
+  const handleDownloadJson = async () => {
     const safeName = sanitizeExportFilename(traits?.name || profile?.name || 'character_profile');
     const attestation = buildKingenAttestationBundle(profile);
+    const optInFb = Boolean(useGeneratorStore.getState().options.enableFirebaseSync);
+    const baseBody = {
+      kingen_partitions: profile,
+      profile,
+      traits,
+      attestation,
+      exportedAt: new Date().toISOString(),
+    };
+    const cryptographicAttestation = await createCryptographicAttestation(baseBody, 'json', optInFb);
     const payload = JSON.stringify(
       {
-        kingen_partitions: profile,
-        profile,
-        traits,
-        attestation,
-        exportedAt: new Date().toISOString(),
+        ...baseBody,
+        cryptographicAttestation,
       },
       null,
       2
@@ -101,7 +126,7 @@ export function KingenExportDock({ profile, traits, onUpdateProfile }: KingenExp
     triggerTextDownload(payload, `${safeName}_kingen_profile.json`, 'application/json;charset=utf-8');
     useGeneratorStore.getState().recordEngineMilestone('profile_exported');
     setSqueezeLog(
-      `Exported attested KinGen JSON (${attestation.canonicalHash}): ${safeName}_kingen_profile.json`
+      `Exported SHA-256 attested KinGen JSON (${cryptographicAttestation.payloadSha256.slice(0, 14)}…): ${safeName}_kingen_profile.json`
     );
     setTimeout(() => setSqueezeLog(null), 3500);
   };
@@ -160,10 +185,35 @@ export function KingenExportDock({ profile, traits, onUpdateProfile }: KingenExp
     }
   };
 
-  const handleExecuteReverseImport = () => {
+  const handleExecuteReverseImport = async () => {
     if (!rawImportInput.trim()) return;
     try {
-      const parsed = parseKingenMarkdownOrJson(rawImportInput);
+      const trimmed = rawImportInput.trim();
+      let shaSealNotice = '';
+      let inputForParser = trimmed;
+
+      if (trimmed.startsWith('{')) {
+        try {
+          const jsonObj = JSON.parse(trimmed);
+          if (jsonObj?.cryptographicAttestation) {
+            const { cryptographicAttestation, ...rest } = jsonObj;
+            const check = await verifyCryptographicAttestation(rest, cryptographicAttestation, 'json');
+            shaSealNotice = check.verified
+              ? ` · SHA-256 Verified (${check.computedPayloadSha256.slice(0, 12)}…)`
+              : ` · SHA-256 Modified (${check.computedPayloadSha256.slice(0, 12)}…)`;
+          }
+        } catch {
+          // Handled by downstream parser
+        }
+      } else if (trimmed.includes('APEX_CRYPTO_ATTESTATION_V1')) {
+        const mdVerify = await verifyMarkdownAttestationSeal(trimmed);
+        inputForParser = mdVerify.cleanMarkdown;
+        shaSealNotice = mdVerify.report.verified
+          ? ` · Markdown SHA-256 Verified (${mdVerify.report.computedPayloadSha256.slice(0, 12)}…)`
+          : ` · Markdown SHA-256 Modified (${mdVerify.report.computedPayloadSha256.slice(0, 12)}…)`;
+      }
+
+      const parsed = parseKingenMarkdownOrJson(inputForParser);
       const nextProfile = {
         ...profile,
         name: parsed.name || profile.name,
@@ -177,11 +227,13 @@ export function KingenExportDock({ profile, traits, onUpdateProfile }: KingenExp
       };
       const attestationCheck = verifyKingenAttestationBundle(parsed.attestation, nextProfile);
       onUpdateProfile(nextProfile);
-      const sealMsg = parsed.attestation
-        ? attestationCheck.verified
-          ? ` · Attestation Verified (${attestationCheck.computedHash})`
-          : ` · Re-Attested (${attestationCheck.computedHash})`
-        : '';
+      const sealMsg =
+        shaSealNotice ||
+        (parsed.attestation
+          ? attestationCheck.verified
+            ? ` · Attestation Verified (${attestationCheck.computedHash})`
+            : ` · Re-Attested (${attestationCheck.computedHash})`
+          : '');
       setImportStatus(
         `Successfully reverse-compiled [${parsed.name}] with ${parsed.hanziAnchors.length} Hanzi anchors${sealMsg}.`
       );
@@ -189,7 +241,7 @@ export function KingenExportDock({ profile, traits, onUpdateProfile }: KingenExp
         setImportStatus(null);
         setShowImportModal(false);
         setRawImportInput('');
-      }, 2200);
+      }, 2400);
     } catch (err: any) {
       setImportStatus(`Import error: ${err.message}`);
     }
@@ -243,7 +295,19 @@ export function KingenExportDock({ profile, traits, onUpdateProfile }: KingenExp
             className="px-3.5 py-1.5 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all shadow-[0_0_12px_rgba(16,185,129,0.15)]"
             title="Losslessly prune whitespace and compact syntax across all partitions"
           >
-            <Scissors size={13} />
+            <Tooltip
+              align="center"
+              content={
+                <div className="text-left font-sans space-y-1">
+                  <div className="font-semibold text-zinc-100">Direct Partition Sync &amp; Compaction</div>
+                  <p className="text-[11px] text-zinc-300 leading-snug">
+                    Triggers an immediate lossless Squeezebox pass across all profile partitions and syncs the compacted payload directly to the active IndexedDB profile state.
+                  </p>
+                </div>
+              }
+            >
+              <Scissors size={13} />
+            </Tooltip>
             <span>Squeezebox Auto-Prune All</span>
           </button>
 
@@ -260,11 +324,21 @@ export function KingenExportDock({ profile, traits, onUpdateProfile }: KingenExp
           <button
             type="button"
             onClick={handleDownloadJson}
-            className="px-3 py-1.5 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all"
+            className="px-3 py-1.5 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all whitespace-nowrap"
             title="Download cryptographically attested KinGen companion profile and traits as .json"
           >
             <ShieldCheck size={13} className="text-emerald-400" />
             <span>Attested .JSON</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowTraitEntropyArchiveModal(true)}
+            className="px-3 py-1.5 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/40 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap"
+            title="Export or encrypt standalone Trait Matrix & Somatic Entropy JSON Archive (SHA-256 + Web Crypto AES-256-GCM)"
+          >
+            <ShieldCheck size={13} className="text-cyan-400" />
+            <span>Trait &amp; Entropy Archive</span>
           </button>
 
           <button
@@ -332,7 +406,19 @@ export function KingenExportDock({ profile, traits, onUpdateProfile }: KingenExp
               onClick={() => handleSyncCalendar()}
               className="px-2.5 py-1 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 rounded text-[11px] font-bold flex items-center gap-1 transition-colors"
             >
-              <RefreshCw size={11} />
+              <Tooltip
+                align="right"
+                content={
+                  <div className="text-left font-sans space-y-1">
+                    <div className="font-semibold text-zinc-100">Direct Calendar-to-Threads Sync</div>
+                    <p className="text-[11px] text-zinc-300 leading-snug">
+                      Immediately synchronizes the selected day&apos;s world-state schedule into the active Ongoing Threads partition.
+                    </p>
+                  </div>
+                }
+              >
+                <RefreshCw size={11} />
+              </Tooltip>
               <span>Sync to Threads</span>
             </button>
           </div>
@@ -497,6 +583,10 @@ export function KingenExportDock({ profile, traits, onUpdateProfile }: KingenExp
           </div>
         </div>
       )}
+      <TraitEntropyArchiveModal
+        isOpen={showTraitEntropyArchiveModal}
+        onClose={() => setShowTraitEntropyArchiveModal(false)}
+      />
     </div>
   );
 }

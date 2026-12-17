@@ -1,9 +1,11 @@
 import React, { useMemo, useRef, useState } from 'react';
 import * as d3 from 'd3';
 import { ShieldAlert, Compass, Activity, Download, Image as ImageIcon } from 'lucide-react';
+import { motion, useReducedMotion } from 'motion/react';
 import { PulseTelemetry, computeHeartbeatTelemetry } from '../utils/somaticPulse';
 import { exportStressHeatmapPng, exportStressHeatmapSvg } from '../utils/heatmapExporter';
 import { useGeneratorStore } from '../store/generatorStore';
+import { openHysteresisDrawerWithSinoHighlight } from '../utils/telemetryBus';
 
 export interface StressTrajectoryInput {
   turn: number;
@@ -446,7 +448,31 @@ export const StressHeatmapOverlay: React.FC<StressHeatmapOverlayProps> = ({
       {/* Header & Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 pb-3">
         <div>
-          <h4 className="text-xs font-semibold text-zinc-100 flex items-center gap-2">
+          <h4
+            role="button"
+            tabIndex={0}
+            onClick={() =>
+              openHysteresisDrawerWithSinoHighlight({
+                highlightSinoDependencies: true,
+                sinoLock: currentRiskState.triadNode,
+                triadNode: currentRiskState.triadNode,
+                source: 'StressHeatmapOverlay',
+              })
+            }
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                openHysteresisDrawerWithSinoHighlight({
+                  highlightSinoDependencies: true,
+                  sinoLock: currentRiskState.triadNode,
+                  triadNode: currentRiskState.triadNode,
+                  source: 'StressHeatmapOverlay',
+                });
+              }
+            }}
+            title="Click to open Hysteresis Telemetry Drawer & highlight Sino-Lock matrix dependencies"
+            className="text-xs font-semibold text-zinc-100 hover:text-emerald-300 flex items-center gap-2 cursor-pointer transition-colors"
+          >
             <Compass size={14} className="text-emerald-400" />
             2D Somatic Stress Heatmap & Trajectory Lookahead
           </h4>
@@ -535,16 +561,19 @@ export const StressHeatmapOverlay: React.FC<StressHeatmapOverlayProps> = ({
             Contour σ={contourBandwidth}
           </button>
 
-          <button
+          <motion.button
             type="button"
             onClick={handleExportSvg}
             disabled={nodes.length < 2}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-mono text-zinc-200 transition-colors whitespace-nowrap shrink-0 disabled:opacity-40"
+            whileHover={{ scale: 1.05, rotate: -2 }}
+            whileTap={{ scale: 0.94, rotate: 2.5 }}
+            transition={{ type: 'spring', stiffness: 450, damping: 24 }}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-emerald-500/40 text-[11px] font-mono text-zinc-200 transition-colors whitespace-nowrap shrink-0 disabled:opacity-40 cursor-pointer"
             title="Download Vector SVG with biometric metadata"
           >
-            <Download size={11} />
+            <Download size={11} className="text-emerald-400" />
             Export SVG
-          </button>
+          </motion.button>
 
           <button
             type="button"

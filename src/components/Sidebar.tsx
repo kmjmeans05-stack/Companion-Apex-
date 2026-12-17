@@ -1,5 +1,6 @@
-import { Cpu, FileText, MessageSquare, Settings2, Archive, LogIn, LogOut, User, Zap, Hash, Shield, BookOpen, RefreshCw, Layers, Database, Sparkles, Download } from 'lucide-react';
+import { Cpu, FileText, MessageSquare, Settings2, Archive, LogIn, LogOut, User, Zap, Hash, Shield, BookOpen, RefreshCw, Layers, Database, Sparkles, Download, AlertTriangle } from 'lucide-react';
 import { clsx } from 'clsx';
+import { motion, useReducedMotion } from 'motion/react';
 import { useAuth } from '../AuthContext';
 import { useState, useMemo } from 'react';
 import { AuthModal } from './AuthModal';
@@ -7,15 +8,18 @@ import { useGeneratorStore } from '../store/generatorStore';
 import { useEvolutionStore } from '../store/evolutionStore';
 import { useProfile } from '../contexts/ProfileContext';
 import { run12ModuleSyncDiagnostics } from '../services/moduleSyncDiagnostics';
+import { PreCommitInvariantService } from '../services/invariantVerifier';
 import { HealthDashboard } from './HealthDashboard';
+import { Tooltip } from './Tooltip';
 import { triggerBlobDownload } from '../utils/fileDownloader';
 
 interface SidebarProps {
   activeTab: string;
   setActiveTab: (tab: string) => void;
+  hysteresisLevel?: number;
 }
 
-export function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
+export function Sidebar({ activeTab, setActiveTab, hysteresisLevel = 0 }: SidebarProps) {
   const { user, logout } = useAuth();
   const {
     options,
@@ -112,15 +116,85 @@ export function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
     ? `Stable (${syncedCount}/12 Modules · v${moduleSyncReport.schemaVersion})`
     : `Drift Alert (${syncedCount}/12 Modules · ${moduleSyncReport.issues.length} Flagged)`;
 
+  const prefersReducedMotion = useReducedMotion();
+
+  const liveThermo = useMemo(
+    () => PreCommitInvariantService.computeThermodynamicStability(profile, 1),
+    [profile, options.entropy, options.trust, options.engineMode, options.boundaryHardening]
+  );
+
+  const activeGeneratedTraitCount = Array.isArray(traits?.generatedTraits)
+    ? traits.generatedTraits.length
+    : 0;
+  const centrifugeMutationCount = activeMatrix.length + recessiveBuffer.length;
+  const totalMutationCount =
+    centrifugeMutationCount > 0
+      ? centrifugeMutationCount
+      : immutableEvolutionLog.length > 0
+        ? immutableEvolutionLog.length
+        : activeGeneratedTraitCount;
+
+  const currentSSmooth = lastInvariantReport?.sSmooth ?? liveThermo.sSmooth;
+  const currentTriad = options.boundaryHardening
+    ? liveThermo.triadNode
+    : (lastInvariantReport?.triadNode ?? liveThermo.triadNode);
+  const currentEntropy = options.entropy ?? 60;
+
+  const isCriticalSomaticStress =
+    hysteresisLevel > 70 || currentSSmooth < 0.35 || currentTriad === 'GUT' || currentEntropy >= 80;
+  const isElevatedSomaticStress =
+    !isCriticalSomaticStress &&
+    (hysteresisLevel > 40 || currentSSmooth < 0.55 || currentEntropy >= 65);
+
   const tabs = [
-    { id: 'generator', label: 'Generator', icon: Settings2 },
-    { id: 'sino-locks', label: 'Sino-Lock Matrix', icon: Sparkles },
+    {
+      id: 'generator',
+      label: 'Generator',
+      icon: Settings2,
+      badgeText: activeGeneratedTraitCount > 0 ? `${activeGeneratedTraitCount}T` : null,
+      badgeTone: 'text-emerald-400',
+      badgeTitle: `${activeGeneratedTraitCount} active generated traits`,
+    },
+    {
+      id: 'sino-locks',
+      label: 'Sino-Lock Matrix',
+      icon: Sparkles,
+      badgeText: isCriticalSomaticStress
+        ? 'GUT'
+        : isElevatedSomaticStress
+          ? `${Math.round(currentSSmooth * 100)}%`
+          : null,
+      badgeTone: isCriticalSomaticStress ? 'text-rose-400' : 'text-amber-400',
+      badgeTitle: `Somatic stability S_smooth=${currentSSmooth.toFixed(2)} (${currentTriad})`,
+      isAlert: isCriticalSomaticStress,
+    },
     { id: 'al-matrix', label: 'A-L Logic Matrix', icon: Cpu },
     { id: 'numeric-rng', label: 'Numeric RNG', icon: Hash },
     { id: 'scenarios', label: 'Scenario Module', icon: Layers },
-    { id: 'centrifuge', label: 'Trait Centrifuge', icon: Zap },
+    {
+      id: 'centrifuge',
+      label: 'Trait Centrifuge',
+      icon: Zap,
+      badgeText: totalMutationCount > 0 ? `Δ${totalMutationCount}` : null,
+      badgeTone: 'text-cyan-300',
+      badgeTitle: `${totalMutationCount} active trait mutations (Gen #${generation})`,
+    },
     { id: 'profile', label: 'Generated Profile', icon: FileText },
-    { id: 'simulation', label: 'Interactive Simulation', icon: Zap },
+    {
+      id: 'simulation',
+      label: 'Interactive Simulation',
+      icon: Zap,
+      badgeText: isCriticalSomaticStress
+        ? `${Math.max(Math.round(hysteresisLevel), currentEntropy)}%`
+        : isElevatedSomaticStress
+          ? `${Math.max(Math.round(hysteresisLevel), currentEntropy)}%`
+          : null,
+      badgeTone: isCriticalSomaticStress ? 'text-rose-400' : 'text-amber-400',
+      badgeTitle: isCriticalSomaticStress
+        ? `Real-time Somatic Stress Alert (Entropy ${currentEntropy}% · Hysteresis ${Math.round(hysteresisLevel)}%)`
+        : `Elevated Somatic Load (Entropy ${currentEntropy}%)`,
+      isAlert: isCriticalSomaticStress || isElevatedSomaticStress,
+    },
     { id: 'saved', label: 'Saved Profiles', icon: Archive },
     { id: 'workspace-sync', label: 'Workspace Sync', icon: Database },
     { id: 'user-guide', label: 'User Guide', icon: BookOpen },
@@ -138,25 +212,64 @@ export function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
           <p className="text-[10px] text-zinc-500 font-mono uppercase tracking-wider">Companion Engine</p>
         </div>
       </div>
-      
-      <nav className="flex-1 p-4 space-y-1">
+
+      <nav className="flex-1 p-4 space-y-1 overflow-y-auto" aria-label="Workspace Navigation">
+        <div className="px-3 pb-2 mb-1 border-b border-zinc-800/70 flex items-center justify-between text-[11px] font-mono tabular-nums text-zinc-400">
+          <span title="Active trait mutations across Generator and Centrifuge">
+            Mutations: <strong className="text-emerald-400">{totalMutationCount}</strong>
+          </span>
+          <span aria-hidden="true">·</span>
+          <span
+            className={
+              isCriticalSomaticStress
+                ? 'text-rose-400 font-semibold inline-flex items-center gap-1'
+                : isElevatedSomaticStress
+                  ? 'text-amber-400 inline-flex items-center gap-1'
+                  : 'text-zinc-400'
+            }
+            title={`Real-time somatic stress monitor · Triad ${currentTriad} · S_smooth=${currentSSmooth.toFixed(2)}`}
+          >
+            {isCriticalSomaticStress && <AlertTriangle size={11} className="text-rose-400 shrink-0" />}
+            Stress {Math.max(Math.round(hysteresisLevel), currentEntropy)}%
+          </span>
+        </div>
+
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
           return (
-            <button
+            <motion.button
               key={tab.id}
+              type="button"
               onClick={() => setActiveTab(tab.id)}
+              whileHover={prefersReducedMotion ? undefined : { scale: 1.02 }}
+              whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
+              transition={{ type: 'spring', stiffness: 450, damping: 28 }}
               className={clsx(
-                "w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200",
-                isActive 
-                  ? "bg-zinc-800/80 text-emerald-400 shadow-sm border border-zinc-700/50" 
-                  : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/50 border border-transparent"
+                'w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer',
+                isActive
+                  ? 'bg-zinc-800/80 text-emerald-400 shadow-sm border border-zinc-700/50'
+                  : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/50 border border-transparent'
               )}
             >
-              <Icon size={16} className={isActive ? "text-emerald-400" : "text-zinc-500"} />
-              {tab.label}
-            </button>
+              <span className="flex items-center gap-2.5 min-w-0">
+                <Icon size={16} className={clsx('shrink-0', isActive ? 'text-emerald-400' : 'text-zinc-500')} />
+                <span className="truncate whitespace-nowrap">{tab.label}</span>
+              </span>
+
+              {tab.badgeText && (
+                <span
+                  title={tab.badgeTitle}
+                  className={clsx(
+                    'shrink-0 inline-flex items-center gap-1 font-mono text-[10px] font-semibold tabular-nums whitespace-nowrap',
+                    tab.badgeTone
+                  )}
+                >
+                  {tab.isAlert && <AlertTriangle size={10} className="shrink-0" />}
+                  {tab.badgeText}
+                </span>
+              )}
+            </motion.button>
           );
         })}
       </nav>
@@ -209,7 +322,19 @@ export function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
             className={`w-full flex items-center justify-between p-1.5 rounded-md text-xs font-medium transition-all ${options.isAutoSyncActive ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' : 'bg-zinc-800/40 text-zinc-500 border border-zinc-800/40 hover:text-zinc-300'}`}
           >
             <span className="flex items-center gap-1.5">
-              <RefreshCw size={12} className={options.isAutoSyncActive && !options.isLocalMode ? "animate-spin" : ""} />
+              <Tooltip
+                align="left"
+                content={
+                  <div className="text-left font-sans space-y-1">
+                    <div className="font-semibold text-zinc-100">Direct Hive Sync Trigger</div>
+                    <p className="text-[11px] text-zinc-300 leading-snug">
+                      Toggles continuous local IndexedDB delta batching (and opt-in Firestore mirroring when enabled in Settings).
+                    </p>
+                  </div>
+                }
+              >
+                <RefreshCw size={12} className={options.isAutoSyncActive && !options.isLocalMode ? 'animate-spin' : ''} />
+              </Tooltip>
               Auto-Sync
             </span>
             <div className={`w-2 h-2 rounded-full ${options.isAutoSyncActive ? 'bg-emerald-400 animate-ping' : 'bg-zinc-600'}`} />

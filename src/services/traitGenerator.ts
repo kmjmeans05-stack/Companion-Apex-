@@ -2,6 +2,7 @@ import { Trait, TRAIT_POOL, Rarity } from '../data/traits';
 import { sfc32, xoshiro128, pcg32, mulberry32, generateSeedFromString } from '../utils/rng';
 import { calculateHexacoOverlap, evaluateHexacoAffinity, evaluateSigmoidWeight, generateStructuralMutations } from '../utils/rngEngine';
 import { evaluateConditionalTraitRules } from '../utils/universalRuleRng';
+import { getMathBaselineByVersion, type MathBaselineVersion } from '../constants/mathBaselines';
 
 export interface ValidationResult {
   isValid: boolean;
@@ -172,12 +173,42 @@ export interface GenerateTraitsOptions {
   sValue?: number;
   enableRareAnomalyPenalty?: boolean;
   sigmoidKValue?: number;
+  baselineVersion?: MathBaselineVersion;
   pool?: Trait[];
+  traitGating?: {
+    enabled?: boolean;
+    gatingSourceMode?: 'hardcoded_baseline' | 'deterministic_custom' | 'stochastic_hybrid';
+    deterministicGatingMode?: 'deterministic_custom' | 'stochastic_hybrid';
+    customNoiseFloor?: number;
+    mathematicalThreshold?: number;
+    enforcePrerequisites?: boolean;
+    enforceExclusions?: boolean;
+    somaticDriftTolerance?: number;
+    physicalDirectiveWeight?: number;
+    psychologicalDirectiveWeight?: number;
+    sigmoidMidpoint?: number;
+    sigmoidSlopeOverride?: number;
+    anomalyTriggerCutoff?: number;
+    anomalyDecayRate?: number;
+    anomalyPreserveRate?: number;
+    baseVarianceNoise?: number;
+    preferredTraitBoost?: number;
+    rarityWeights?: { common: number; rare: number; epic: number; legendary: number };
+    categoryWeights?: Record<string, number>;
+    modules?: {
+      enableWeightCoefficients?: boolean;
+      enableSigmoidCalibration?: boolean;
+      enableThermodynamicRecovery?: boolean;
+      enableTurnTaxLock?: boolean;
+      enableStressDependencyFilter?: boolean;
+    };
+  };
   traitGateManifest?: {
     allowedCategories?: string[];
     excludedTraitIds?: string[];
     preferredTraitIds?: string[];
     probabilityCurves?: { common: number; rare: number; epic: number; legendary: number };
+    categoryWeights?: Record<string, number>;
   };
 }
 
@@ -461,9 +492,40 @@ export function generateTraits(options: GenerateTraitsOptions): GenerateTraitsRe
     sValue = 0.5,
     enableRareAnomalyPenalty = true,
     sigmoidKValue = 5.0,
+    baselineVersion,
     pool = TRAIT_POOL,
+    traitGating,
     traitGateManifest
   } = options;
+
+  const immutableBaseline = getMathBaselineByVersion(baselineVersion);
+  const isHardcodedBaseline = traitGating?.gatingSourceMode === 'hardcoded_baseline';
+  const gatingActive = traitGating?.enabled !== false;
+  const useWeightCoefficients =
+    !isHardcodedBaseline && gatingActive && traitGating?.modules?.enableWeightCoefficients !== false;
+  const useSigmoidOverrides =
+    !isHardcodedBaseline && gatingActive && traitGating?.modules?.enableSigmoidCalibration !== false;
+  const effectiveSigmoidK = isHardcodedBaseline
+    ? immutableBaseline.sigmoidKValue
+    : useSigmoidOverrides && typeof traitGating?.sigmoidSlopeOverride === 'number'
+      ? traitGating.sigmoidSlopeOverride
+      : sigmoidKValue;
+  const effectiveMidpoint = isHardcodedBaseline
+    ? immutableBaseline.traitGating.sigmoidMidpoint
+    : useSigmoidOverrides && typeof traitGating?.sigmoidMidpoint === 'number'
+      ? traitGating.sigmoidMidpoint
+      : immutableBaseline.traitGating.sigmoidMidpoint;
+  const enforceExclusions = traitGating?.enforceExclusions ?? true;
+  const preferredBoost =
+    useWeightCoefficients && typeof traitGating?.preferredTraitBoost === 'number'
+      ? traitGating.preferredTraitBoost
+      : 1.65;
+  const activeCategoryWeights =
+    useWeightCoefficients
+      ? (traitGating?.categoryWeights || traitGateManifest?.categoryWeights || {})
+      : {};
+  const physicalWeight = isHardcodedBaseline ? 0.5 : (traitGating?.physicalDirectiveWeight ?? 0.5);
+  const psychWeight = isHardcodedBaseline ? 0.5 : (traitGating?.psychologicalDirectiveWeight ?? 0.5);
 
   const ruleDirectives = evaluateConditionalTraitRules({
     seed: seedStr,
@@ -531,13 +593,14 @@ export function generateTraits(options: GenerateTraitsOptions): GenerateTraitsRe
 
     const sigmoid = (x: number, k: number) => 1 / (1 + Math.exp(-k * x));
     
-    const shift = sValue - 0.5;
-    const rarityShift = (sigmoid(shift, sigmoidKValue) - 0.5) * 2;
+    const shift = sValue - effectiveMidpoint;
+    const rarityShift = (sigmoid(shift, effectiveSigmoidK) - 0.5) * 2;
 
-    let pCommon = traitGateManifest?.probabilityCurves?.common ?? 0.60;
-    let pRare = traitGateManifest?.probabilityCurves?.rare ?? 0.25;
-    let pEpic = traitGateManifest?.probabilityCurves?.epic ?? 0.10;
-    let pLegendary = traitGateManifest?.probabilityCurves?.legendary ?? 0.05;
+    const customRarity = useWeightCoefficients ? traitGating?.rarityWeights : undefined;
+    let pCommon = customRarity?.common ?? (isHardcodedBaseline ? immutableBaseline.traitGating.rarityWeights.common : traitGateManifest?.probabilityCurves?.common ?? immutableBaseline.traitGating.rarityWeights.common);
+    let pRare = customRarity?.rare ?? (isHardcodedBaseline ? immutableBaseline.traitGating.rarityWeights.rare : traitGateManifest?.probabilityCurves?.rare ?? immutableBaseline.traitGating.rarityWeights.rare);
+    let pEpic = customRarity?.epic ?? (isHardcodedBaseline ? immutableBaseline.traitGating.rarityWeights.epic : traitGateManifest?.probabilityCurves?.epic ?? immutableBaseline.traitGating.rarityWeights.epic);
+    let pLegendary = customRarity?.legendary ?? (isHardcodedBaseline ? immutableBaseline.traitGating.rarityWeights.legendary : traitGateManifest?.probabilityCurves?.legendary ?? immutableBaseline.traitGating.rarityWeights.legendary);
 
     if (rarityShift > 0) {
       pCommon += rarityShift * 0.35;
@@ -575,11 +638,11 @@ export function generateTraits(options: GenerateTraitsOptions): GenerateTraitsRe
     while (currentTotal < remainingNeeded) { targetCounts.Common++; currentTotal++; }
     while (currentTotal > remainingNeeded) { targetCounts.Common--; currentTotal--; }
 
-    let rarityMultipliers: Record<string, number> = {
-      Common: 1 * ruleDirectives.rarityMultipliers.Common,
-      Rare: 0.5 * ruleDirectives.rarityMultipliers.Rare,
-      Epic: 0.1 * ruleDirectives.rarityMultipliers.Epic,
-      Legendary: 0.01 * ruleDirectives.rarityMultipliers.Legendary,
+    const rarityMultipliers: Record<string, number> = {
+      Common: (customRarity?.common ? customRarity.common / 0.6 : 1) * ruleDirectives.rarityMultipliers.Common,
+      Rare: (customRarity?.rare ? customRarity.rare / 0.25 : 0.5) * ruleDirectives.rarityMultipliers.Rare,
+      Epic: (customRarity?.epic ? customRarity.epic / 0.1 : 0.1) * ruleDirectives.rarityMultipliers.Epic,
+      Legendary: (customRarity?.legendary ? customRarity.legendary / 0.05 : 0.01) * ruleDirectives.rarityMultipliers.Legendary,
     };
 
     const selectTraitForRarity = (targetRarity: string) => {
@@ -592,18 +655,38 @@ export function generateTraits(options: GenerateTraitsOptions): GenerateTraitsRe
 
         const weightedTraits = availableTraits.map(t => {
           const ruleBoost = ruleDirectives.traitWeightMultipliers[t.id] ?? 1.0;
-          let R_arch = (preferredIdSet.has(t.id) ? 1.65 : 1.0) * ruleBoost;
-          let H_base = t.weight;
+          const catCoeff = activeCategoryWeights[t.category] ?? 1.0;
+          const isSomaticTrait = t.category === 'Quirk' || t.category === 'Skill' || t.category === 'Background';
+          const directiveBias = useWeightCoefficients
+            ? 0.6 + (isSomaticTrait ? physicalWeight : psychWeight) * 0.8
+            : 1.0;
+          const R_arch =
+            (preferredIdSet.has(t.id) ? preferredBoost : 1.0) * ruleBoost * catCoeff * directiveBias;
+          const H_base = t.weight;
           
           const result = evaluateSigmoidWeight(
             H_base,
             R_arch,
             sValue,
-            sigmoidKValue,
+            effectiveSigmoidK,
             random,
             t.rarity === 'Legendary',
             enableRareAnomalyPenalty,
-            t.id
+            t.id,
+            useSigmoidOverrides
+              ? {
+                  gatingSourceMode: traitGating?.gatingSourceMode,
+                  deterministicGatingMode: traitGating?.deterministicGatingMode,
+                  customNoiseFloor: traitGating?.customNoiseFloor,
+                  sigmoidMidpoint: traitGating?.sigmoidMidpoint,
+                  anomalyTriggerCutoff: traitGating?.anomalyTriggerCutoff,
+                  anomalyDecayRate: traitGating?.anomalyDecayRate,
+                  anomalyPreserveRate: traitGating?.anomalyPreserveRate,
+                  baseVarianceNoise: traitGating?.baseVarianceNoise,
+                }
+              : isHardcodedBaseline
+                ? { gatingSourceMode: 'hardcoded_baseline' }
+                : undefined
           );
 
           if (result.mutatedLog) {
@@ -613,7 +696,7 @@ export function generateTraits(options: GenerateTraitsOptions): GenerateTraitsRe
 
           return {
             trait: { ...t, finalWeight: result.finalWeight, baseWeight: H_base },
-            weight: result.finalWeight * rarityMultipliers[t.rarity]
+            weight: Math.max(0.0001, result.finalWeight * rarityMultipliers[t.rarity])
           };
         });
 
@@ -632,14 +715,16 @@ export function generateTraits(options: GenerateTraitsOptions): GenerateTraitsRe
         if (!selectedTrait) continue;
 
         let violatesExclusion = false;
-        if (selectedTrait.mutuallyExclusive) {
-          for (const ex of selectedTrait.mutuallyExclusive) {
-            if (selectedIds.has(ex)) violatesExclusion = true;
+        if (enforceExclusions) {
+          if (selectedTrait.mutuallyExclusive) {
+            for (const ex of selectedTrait.mutuallyExclusive) {
+              if (selectedIds.has(ex)) violatesExclusion = true;
+            }
           }
-        }
-        for (const id of selectedIds) {
-          const st = activePool.find(t => t.id === id);
-          if (st?.mutuallyExclusive?.includes(selectedTrait.id)) violatesExclusion = true;
+          for (const id of selectedIds) {
+            const st = activePool.find(t => t.id === id);
+            if (st?.mutuallyExclusive?.includes(selectedTrait.id)) violatesExclusion = true;
+          }
         }
         if (violatesExclusion) continue;
 

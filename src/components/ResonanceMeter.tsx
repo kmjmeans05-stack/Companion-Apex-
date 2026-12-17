@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
+import { openHysteresisDrawerWithSinoHighlight } from '../utils/telemetryBus';
 
 interface ResonanceMeterProps {
   traits: any[];
@@ -56,7 +57,29 @@ export function ResonanceMeter({ traits, pendingTrait }: ResonanceMeterProps) {
           {isHealthy ? 'STABLE' : 'VOLATILE'}
         </div>
       </div>
-      <h4 className="text-sm font-bold text-zinc-300 font-mono mb-4 text-center">LIVE RESONANCE SIGNAL</h4>
+      <h4
+        role="button"
+        tabIndex={0}
+        onClick={() =>
+          openHysteresisDrawerWithSinoHighlight({
+            highlightSinoDependencies: true,
+            source: 'ResonanceMeter',
+          })
+        }
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openHysteresisDrawerWithSinoHighlight({
+              highlightSinoDependencies: true,
+              source: 'ResonanceMeter',
+            });
+          }
+        }}
+        title="Click to open Hysteresis Telemetry Drawer & highlight Sino-Lock matrix dependencies"
+        className="text-sm font-bold text-zinc-300 hover:text-emerald-300 font-mono mb-4 text-center cursor-pointer transition-colors"
+      >
+        LIVE RESONANCE SIGNAL
+      </h4>
       
       <div className="flex-1 w-full flex items-center justify-center -mt-2">
         <ResponsiveContainer width="100%" height={140}>

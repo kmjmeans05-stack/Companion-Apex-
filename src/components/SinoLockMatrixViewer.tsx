@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { 
   Cpu, 
   Search, 
@@ -20,7 +20,11 @@ import {
   ChevronDown,
   ChevronUp,
   RefreshCw,
-  Link2
+  Link2,
+  Radio,
+  Trash2,
+  Pause,
+  Play
 } from 'lucide-react';
 import { 
   SINO_LOCK_CALIBRATION_MATRIX, 
@@ -31,17 +35,32 @@ import {
   querySinoLocks 
 } from '../data/sinoLockCalibrationMatrix';
 import { useProfile } from '../contexts/ProfileContext';
-import { useGeneratorStore } from '../store/generatorStore';
+import {
+  useGeneratorStore,
+  mergeTraitGatingConfig,
+  BulkheadDriftTelemetryEntry,
+} from '../store/generatorStore';
 import { PreCommitInvariantService } from '../services/invariantVerifier';
 import { copyTextSafe } from '../utils/fileDownloader';
 import { ParameterHelpTooltip } from './Tooltip';
 import { SinoHysteresisTelemetryInspector } from './SinoHysteresisTelemetryInspector';
+import { SinoLockTelemetryCard } from './SinoLockTelemetryCard';
+import { openHysteresisDrawerWithSinoHighlight } from '../utils/telemetryBus';
 
 export function SinoLockMatrixViewer() {
   const { profile, handleSetProfile, lastInvariantReport } = useProfile();
   const options = useGeneratorStore((state) => state.options);
   const setOptions = useGeneratorStore((state) => state.setOptions);
+  const rngOptions = useGeneratorStore((state) => state.rngOptions);
+  const sinoLockDriftLog = useGeneratorStore((state) => state.sinoLockDriftLog);
+  const appendBulkheadDriftLog = useGeneratorStore((state) => state.appendBulkheadDriftLog);
+  const clearBulkheadDriftLog = useGeneratorStore((state) => state.clearBulkheadDriftLog);
   const recordEngineMilestone = useGeneratorStore((state) => state.recordEngineMilestone);
+
+  const mergedGating = useMemo(
+    () => mergeTraitGatingConfig(rngOptions?.traitGating),
+    [rngOptions?.traitGating]
+  );
 
   const liveThermo = useMemo(
     () => PreCommitInvariantService.computeThermodynamicStability(profile, 1),
@@ -69,6 +88,12 @@ export function SinoLockMatrixViewer() {
   const [boundId, setBoundId] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [syncLabWithProfile, setSyncLabWithProfile] = useState<boolean>(true);
+  const [isDriftLoggingActive, setIsDriftLoggingActive] = useState<boolean>(true);
+  const [isDriftLogExpanded, setIsDriftLogExpanded] = useState<boolean>(true);
+  const [driftBulkheadFilter, setDriftBulkheadFilter] = useState<
+    'ALL' | 'HEAD' | 'GUT' | 'STRUCTURAL' | 'FAILSAFE'
+  >('ALL');
+  const prevStabilityRef = useRef<number>(liveInvariants.sSmooth);
 
   // Stochastic Simulator State bound to active profile invariants by default
   const [trust, setTrust] = useState<number>(options.trust ?? 65);
@@ -86,6 +111,120 @@ export function SinoLockMatrixViewer() {
 
   // Real-time calculation of S-Index
   const stabilityResult = calculateStochasticStability(trust, validation, entropy, abandonment, closeness);
+
+  const emitSecondaryBulkheadDriftSample = useCallback(
+    (
+      trigger: BulkheadDriftTelemetryEntry['trigger'],
+      overrideLock?: string,
+      overrideS?: { sRaw: number; sSmooth: number; sMod: number }
+    ) => {
+      const thresholds = mergedGating.secondaryBulkheadThresholds!;
+      const thermo = mergedGating.thermodynamics!;
+      const sRawVal = overrideS?.sRaw ?? liveInvariants.sRaw;
+      const sSmoothVal = overrideS?.sSmooth ?? liveInvariants.sSmooth;
+      const sModVal = overrideS?.sMod ?? liveInvariants.sMod;
+
+      const signedDelta = Number((sSmoothVal - prevStabilityRef.current).toFixed(4));
+      prevStabilityRef.current = sSmoothVal;
+
+      const structuralGap = Math.abs(sSmoothVal - sModVal);
+      const heartBaselineGap = Math.max(0, thermo.heartFlowStabilityCutoff - sSmoothVal);
+      const driftMagnitude = Math.max(Math.abs(signedDelta), structuralGap, heartBaselineGap * 0.5);
+      const driftPercent = Number(Math.min(100, driftMagnitude * 100).toFixed(1));
+
+      const primaryBulkhead: 'HEART' | 'HEAD' | 'GUT' =
+        sSmoothVal >= thermo.heartFlowStabilityCutoff
+          ? 'HEART'
+          : sSmoothVal < thermo.gutLockStabilityCutoff
+            ? 'GUT'
+            : 'HEAD';
+
+      let secondaryBulkhead: 'HEAD' | 'GUT' | 'STRUCTURAL' | 'FAILSAFE' = 'HEAD';
+      let somaticVector = 'Isometric analytical scan · 16 BPM';
+      if (driftMagnitude >= thresholds.failsafeDriftCutoff || sModVal < 0.22) {
+        secondaryBulkhead = 'FAILSAFE';
+        somaticVector = 'Terminal truth anchor · sensory tunneling clamp';
+      } else if (structuralGap >= thresholds.structuralDriftCutoff || Math.abs(signedDelta) >= thresholds.structuralDriftCutoff) {
+        secondaryBulkhead = 'STRUCTURAL';
+        somaticVector = 'Hysteresis slew divergence · posture lock hold';
+      } else if (sSmoothVal < thresholds.gutMax) {
+        secondaryBulkhead = 'GUT';
+        somaticVector = 'Masseter clench · 3-turn asymmetric recovery tax';
+      } else if (sSmoothVal >= thresholds.headMin) {
+        secondaryBulkhead = 'HEAD';
+        somaticVector = 'Clavicular shallow breath · clinical decoupling';
+      }
+
+      const severity: 'NOMINAL' | 'ELEVATED' | 'CRITICAL' =
+        secondaryBulkhead === 'FAILSAFE' || driftPercent >= 25
+          ? 'CRITICAL'
+          : secondaryBulkhead === 'GUT' || secondaryBulkhead === 'STRUCTURAL' || driftPercent >= 12
+            ? 'ELEVATED'
+            : 'NOMINAL';
+
+      const now = new Date();
+      const timestamp = `${now.toTimeString().slice(0, 8)}.${String(now.getMilliseconds()).padStart(3, '0')}`;
+
+      appendBulkheadDriftLog({
+        timestamp,
+        trigger,
+        primaryBulkhead,
+        secondaryBulkhead,
+        sRaw: Number(sRawVal.toFixed(4)),
+        sSmooth: Number(sSmoothVal.toFixed(4)),
+        sMod: Number(sModVal.toFixed(4)),
+        driftDelta: signedDelta,
+        driftPercent,
+        activeSinoLock: overrideLock || liveInvariants.sinoLock,
+        severity,
+        somaticVector,
+      });
+    },
+    [appendBulkheadDriftLog, liveInvariants, mergedGating]
+  );
+
+  // Real-time automatic telemetry logging on engine invariant or gating threshold deltas
+  useEffect(() => {
+    if (!isDriftLoggingActive) return;
+    emitSecondaryBulkheadDriftSample('ENGINE_DELTA');
+  }, [
+    isDriftLoggingActive,
+    liveInvariants.sSmooth,
+    liveInvariants.sMod,
+    liveInvariants.triadNode,
+    liveInvariants.sinoLock,
+    mergedGating.deterministicGatingMode,
+    mergedGating.customNoiseFloor,
+    mergedGating.secondaryBulkheadThresholds?.structuralDriftCutoff,
+    mergedGating.secondaryBulkheadThresholds?.failsafeDriftCutoff,
+  ]);
+
+  const secondaryBulkheadMetrics = useMemo(() => {
+    const bulkheads: Array<'HEAD' | 'GUT' | 'STRUCTURAL' | 'FAILSAFE'> = [
+      'HEAD',
+      'GUT',
+      'STRUCTURAL',
+      'FAILSAFE',
+    ];
+    return bulkheads.map((bh) => {
+      const entries = (sinoLockDriftLog || []).filter((e) => e.secondaryBulkhead === bh);
+      const latest = entries[0];
+      const peakDrift = entries.reduce((max, item) => Math.max(max, item.driftPercent), 0);
+      return {
+        bulkhead: bh,
+        count: entries.length,
+        latestDrift: latest ? latest.driftPercent : 0,
+        peakDrift: Number(peakDrift.toFixed(1)),
+        severity: latest?.severity || 'NOMINAL',
+      };
+    });
+  }, [sinoLockDriftLog]);
+
+  const filteredDriftLog = useMemo(() => {
+    const list = sinoLockDriftLog || [];
+    if (driftBulkheadFilter === 'ALL') return list;
+    return list.filter((e) => e.secondaryBulkhead === driftBulkheadFilter);
+  }, [sinoLockDriftLog, driftBulkheadFilter]);
 
   // Filter matrix
   const filteredLocks = querySinoLocks(searchQuery).filter(entry => {
@@ -152,6 +291,9 @@ export function SinoLockMatrixViewer() {
       showNotice(`Bound ${entry.hanzi} (${entry.pinyin}) to Engine Config. Compile a profile in Generator to embed.`);
     }
 
+    if (isDriftLoggingActive) {
+      emitSecondaryBulkheadDriftSample('SINO_BIND', `${entry.hanzi}/${entry.pinyin}`);
+    }
     recordEngineMilestone('sino_calibrated');
     setBoundId(entry.id);
     setTimeout(() => setBoundId(null), 2200);
@@ -163,6 +305,14 @@ export function SinoLockMatrixViewer() {
       trust,
       entropy,
     });
+    if (isDriftLoggingActive) {
+      const labSmooth = 1 / (1 + Math.exp(-8.0 * (stabilityResult.sIndex - 0.5)));
+      emitSecondaryBulkheadDriftSample('LAB_CALIBRATION', liveInvariants.sinoLock, {
+        sRaw: stabilityResult.sIndex,
+        sSmooth: labSmooth,
+        sMod: entropy > 65 ? labSmooth * Math.exp(-0.035) : labSmooth,
+      });
+    }
     recordEngineMilestone('sino_calibrated');
     showNotice(`Applied Lab Calibration (Trust ${trust}% · Quadratic Entropy ${entropy}% · S=${stabilityResult.sIndex}) to Generator Engine.`);
   };
@@ -309,8 +459,189 @@ export function SinoLockMatrixViewer() {
         </div>
       </div>
 
-      {/* Expandable Multi-Turn Sino-Lock & Hysteresis Somatic Decay Inspector */}
-      <div className="shrink-0 max-h-[45vh] overflow-y-auto">
+      {/* Expandable Multi-Turn Sino-Lock & Hysteresis Somatic Decay Inspector + Secondary Bulkhead Drift Telemetry Logger */}
+      <div className="shrink-0 max-h-[48vh] overflow-y-auto space-y-3">
+        <SinoLockTelemetryCard compact={true} />
+
+        {/* Real-Time Secondary Cognitive Bulkhead Drift Telemetry Logger */}
+        <div className="rounded-lg border border-zinc-800 bg-zinc-900/70 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-zinc-900 border-b border-zinc-800">
+            <button
+              type="button"
+              onClick={() => setIsDriftLogExpanded((prev) => !prev)}
+              className="flex items-center gap-2 text-xs font-mono font-bold text-emerald-400 hover:text-emerald-300 transition-colors"
+            >
+              <Radio className={`w-3.5 h-3.5 ${isDriftLoggingActive ? 'text-emerald-400 animate-pulse' : 'text-zinc-500'}`} />
+              <span>REAL-TIME SECONDARY BULKHEAD DRIFT TELEMETRY</span>
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-zinc-400 tabular-nums">
+                {sinoLockDriftLog.length} events
+              </span>
+              {isDriftLogExpanded ? <ChevronUp className="w-3.5 h-3.5 text-zinc-400" /> : <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />}
+            </button>
+
+            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+              <button
+                type="button"
+                onClick={() => setIsDriftLoggingActive((prev) => !prev)}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded border transition-colors ${
+                  isDriftLoggingActive
+                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                    : 'bg-zinc-950 border-zinc-700 text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {isDriftLoggingActive ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                <span>{isDriftLoggingActive ? 'Live' : 'Paused'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => emitSecondaryBulkheadDriftSample('MANUAL_PROBE')}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-cyan-500/40 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20 transition-colors"
+              >
+                <Activity className="w-3 h-3" />
+                <span>Probe Drift</span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await copyTextSafe(JSON.stringify(filteredDriftLog, null, 2));
+                  showNotice(`Copied ${filteredDriftLog.length} bulkhead drift telemetry records as JSON.`);
+                }}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-700 bg-zinc-950 text-zinc-300 hover:text-emerald-300 transition-colors"
+              >
+                <Copy className="w-3 h-3" />
+                <span>Copy Log</span>
+              </button>
+              <button
+                type="button"
+                onClick={clearBulkheadDriftLog}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-rose-300 transition-colors"
+                title="Clear telemetry ring buffer"
+              >
+                <Trash2 className="w-3 h-3" />
+                <span>Clear</span>
+              </button>
+            </div>
+          </div>
+
+          {isDriftLogExpanded && (
+            <div className="p-3 space-y-3">
+              {/* Per-Secondary-Bulkhead Drift Summary Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px] tabular-nums">
+                {secondaryBulkheadMetrics.map((m) => {
+                  const activeFilter = driftBulkheadFilter === m.bulkhead;
+                  return (
+                    <button
+                      key={m.bulkhead}
+                      type="button"
+                      onClick={() =>
+                        setDriftBulkheadFilter((prev) => (prev === m.bulkhead ? 'ALL' : m.bulkhead))
+                      }
+                      className={`text-left rounded-md border px-2.5 py-2 transition-colors ${
+                        activeFilter
+                          ? 'bg-emerald-500/15 border-emerald-500/50'
+                          : 'bg-zinc-950/80 border-zinc-800 hover:border-zinc-700'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] text-zinc-400">{m.bulkhead}</span>
+                        <span className="text-[10px] text-zinc-500">{m.count}x</span>
+                      </div>
+                      <div className="flex items-baseline justify-between mt-1">
+                        <span
+                          className={`text-xs font-bold ${
+                            m.severity === 'CRITICAL'
+                              ? 'text-rose-400'
+                              : m.severity === 'ELEVATED'
+                                ? 'text-amber-300'
+                                : 'text-emerald-400'
+                          }`}
+                        >
+                          {m.latestDrift.toFixed(1)}% drift
+                        </span>
+                        <span className="text-[10px] text-zinc-500">pk {m.peakDrift.toFixed(1)}%</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Filter Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-zinc-400">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span>Filter Bulkhead:</span>
+                  {(['ALL', 'HEAD', 'GUT', 'STRUCTURAL', 'FAILSAFE'] as const).map((bh) => (
+                    <button
+                      key={bh}
+                      type="button"
+                      onClick={() => setDriftBulkheadFilter(bh)}
+                      className={`px-2 py-0.5 rounded border transition-colors ${
+                        driftBulkheadFilter === bh
+                          ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                          : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {bh}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-zinc-500">
+                  Mode: <strong className="text-emerald-400">{mergedGating.deterministicGatingMode}</strong> · Noise Floor:{' '}
+                  <strong className="text-cyan-300">{(mergedGating.customNoiseFloor ?? 0.05).toFixed(2)}</strong>
+                </span>
+              </div>
+
+              {/* Live Telemetry Event Table */}
+              <div className="max-h-40 overflow-y-auto rounded border border-zinc-800 bg-zinc-950/90">
+                {filteredDriftLog.length === 0 ? (
+                  <div className="px-3 py-4 text-center text-[11px] font-mono text-zinc-500">
+                    No drift telemetry recorded for this bulkhead filter yet. Adjust sliders, bind a Sino-Lock, or click Probe Drift.
+                  </div>
+                ) : (
+                  <table className="w-full text-left text-[10px] font-mono border-collapse tabular-nums">
+                    <thead className="bg-zinc-900/90 sticky top-0 text-zinc-500 border-b border-zinc-800">
+                      <tr>
+                        <th className="px-2.5 py-1.5">Time</th>
+                        <th className="px-2.5 py-1.5">Trigger</th>
+                        <th className="px-2.5 py-1.5">Secondary Bulkhead</th>
+                        <th className="px-2.5 py-1.5">S_sm / S_mod</th>
+                        <th className="px-2.5 py-1.5">Drift %</th>
+                        <th className="px-2.5 py-1.5">Lock</th>
+                        <th className="px-2.5 py-1.5">Somatic Vector</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-zinc-800/60">
+                      {filteredDriftLog.slice(0, 20).map((entry) => (
+                        <tr key={entry.id} className="hover:bg-zinc-900/60">
+                          <td className="px-2.5 py-1.5 text-zinc-400 whitespace-nowrap">{entry.timestamp}</td>
+                          <td className="px-2.5 py-1.5 text-zinc-300 whitespace-nowrap">{entry.trigger}</td>
+                          <td className="px-2.5 py-1.5 whitespace-nowrap">{getTriadBadge(entry.secondaryBulkhead)}</td>
+                          <td className="px-2.5 py-1.5 text-cyan-300 whitespace-nowrap">
+                            {entry.sSmooth.toFixed(3)} / {entry.sMod.toFixed(3)}
+                          </td>
+                          <td
+                            className={`px-2.5 py-1.5 font-bold whitespace-nowrap ${
+                              entry.severity === 'CRITICAL'
+                                ? 'text-rose-400'
+                                : entry.severity === 'ELEVATED'
+                                  ? 'text-amber-300'
+                                  : 'text-emerald-400'
+                            }`}
+                          >
+                            {entry.driftPercent.toFixed(1)}% ({entry.driftDelta >= 0 ? '+' : ''}
+                            {entry.driftDelta.toFixed(3)})
+                          </td>
+                          <td className="px-2.5 py-1.5 text-emerald-300 whitespace-nowrap">{entry.activeSinoLock}</td>
+                          <td className="px-2.5 py-1.5 text-zinc-400 truncate max-w-[200px]">{entry.somaticVector}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
         <SinoHysteresisTelemetryInspector
           mode="inline"
           defaultExpanded={false}
@@ -508,7 +839,31 @@ export function SinoLockMatrixViewer() {
                           <td colSpan={6} className="p-4">
                             <div className="bg-zinc-900/80 rounded-lg p-4 border border-zinc-800 grid grid-cols-1 md:grid-cols-2 gap-4">
                               <div className="space-y-2">
-                                <h4 className="text-xs font-bold font-mono text-emerald-400 flex items-center gap-1.5">
+                                <h4
+                                  role="button"
+                                  tabIndex={0}
+                                  onClick={() =>
+                                    openHysteresisDrawerWithSinoHighlight({
+                                      highlightSinoDependencies: true,
+                                      sinoLock: `${entry.hanzi}/${entry.pinyin}`,
+                                      triadNode: entry.triadNode,
+                                      source: `Sino-Lock ${entry.hanzi}`,
+                                    })
+                                  }
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      e.preventDefault();
+                                      openHysteresisDrawerWithSinoHighlight({
+                                        highlightSinoDependencies: true,
+                                        sinoLock: `${entry.hanzi}/${entry.pinyin}`,
+                                        triadNode: entry.triadNode,
+                                        source: `Sino-Lock ${entry.hanzi}`,
+                                      });
+                                    }
+                                  }}
+                                  title="Open Hysteresis Telemetry Drawer & highlight Sino-Lock dependencies"
+                                  className="text-xs font-bold font-mono text-emerald-400 hover:text-emerald-300 flex items-center gap-1.5 cursor-pointer transition-colors"
+                                >
                                   <Sparkles className="w-3.5 h-3.5" />
                                   Full Somatic Firmware Sequence
                                 </h4>
@@ -518,7 +873,31 @@ export function SinoLockMatrixViewer() {
                               </div>
 
                               <div className="space-y-2">
-                                <h4 className="text-xs font-bold font-mono text-cyan-400 flex items-center gap-1.5">
+                                <h4
+                                  role="button"
+                                  tabIndex={0}
+                                  onClick={() =>
+                                    openHysteresisDrawerWithSinoHighlight({
+                                      highlightSinoDependencies: true,
+                                      sinoLock: `${entry.hanzi}/${entry.pinyin}`,
+                                      triadNode: entry.triadNode,
+                                      source: `Quantum Duality ${entry.hanzi}`,
+                                    })
+                                  }
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      e.preventDefault();
+                                      openHysteresisDrawerWithSinoHighlight({
+                                        highlightSinoDependencies: true,
+                                        sinoLock: `${entry.hanzi}/${entry.pinyin}`,
+                                        triadNode: entry.triadNode,
+                                        source: `Quantum Duality ${entry.hanzi}`,
+                                      });
+                                    }
+                                  }}
+                                  title="Open Hysteresis Telemetry Drawer & highlight Sino-Lock dependencies"
+                                  className="text-xs font-bold font-mono text-cyan-400 hover:text-cyan-300 flex items-center gap-1.5 cursor-pointer transition-colors"
+                                >
                                   <Activity className="w-3.5 h-3.5" />
                                   Quantum Paradox Superposition (|ψ⟩)
                                 </h4>
@@ -843,7 +1222,31 @@ export function SinoLockMatrixViewer() {
 
             {/* Anti-Mirror Switchboard Breakdown */}
             <div className="bg-zinc-900/60 border border-zinc-800 rounded-lg p-5 flex flex-col gap-3">
-              <h4 className="text-xs font-bold font-mono text-emerald-400 flex items-center gap-2 border-b border-zinc-800 pb-2">
+              <h4
+                role="button"
+                tabIndex={0}
+                onClick={() =>
+                  openHysteresisDrawerWithSinoHighlight({
+                    highlightSinoDependencies: true,
+                    sinoLock: liveInvariants.sinoLock,
+                    triadNode: liveInvariants.triadNode,
+                    source: 'StochasticSwitchboard',
+                  })
+                }
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    openHysteresisDrawerWithSinoHighlight({
+                      highlightSinoDependencies: true,
+                      sinoLock: liveInvariants.sinoLock,
+                      triadNode: liveInvariants.triadNode,
+                      source: 'StochasticSwitchboard',
+                    });
+                  }
+                }}
+                title="Click to open Hysteresis Telemetry Drawer & highlight Sino-Lock matrix dependencies"
+                className="text-xs font-bold font-mono text-emerald-400 hover:text-emerald-300 flex items-center gap-2 border-b border-zinc-800 pb-2 cursor-pointer transition-colors"
+              >
                 <ShieldAlert className="w-4 h-4" />
                 ANTI-MIRROR SWITCHBOARD GATING SIMULATION
               </h4>

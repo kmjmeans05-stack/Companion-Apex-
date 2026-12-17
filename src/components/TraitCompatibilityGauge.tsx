@@ -4,6 +4,7 @@ import { calculateTraitCompatibilityScore } from '../services/traitGenerator';
 import { useGeneratorStore } from '../store/generatorStore';
 import { useDeterministicUI } from '../contexts/DeterministicUIContext';
 import { Trait, TRAIT_POOL } from '../data/traits';
+import { openHysteresisDrawerWithSinoHighlight } from '../utils/telemetryBus';
 
 interface TraitCompatibilityGaugeProps {
   selectedTraits: Trait[];
@@ -115,7 +116,27 @@ export const TraitCompatibilityGauge: React.FC<TraitCompatibilityGaugeProps> = (
         <div className="flex-1 w-full space-y-3.5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div>
-              <h4 className="text-sm font-semibold text-zinc-100">
+              <h4
+                role="button"
+                tabIndex={0}
+                onClick={() =>
+                  openHysteresisDrawerWithSinoHighlight({
+                    highlightSinoDependencies: true,
+                    source: 'TraitCompatibilityGauge',
+                  })
+                }
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    openHysteresisDrawerWithSinoHighlight({
+                      highlightSinoDependencies: true,
+                      source: 'TraitCompatibilityGauge',
+                    });
+                  }
+                }}
+                title="Click to open Hysteresis Telemetry Drawer & highlight Sino-Lock matrix dependencies"
+                className="text-sm font-semibold text-zinc-100 hover:text-emerald-300 cursor-pointer transition-colors"
+              >
                 Logic Burger Trait Compatibility & Gate Manifest
               </h4>
               <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400 font-mono tabular-nums mt-0.5">

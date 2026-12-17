@@ -1,20 +1,98 @@
 {
   "entities": {
-    "UserProfileData": {
-      "title": "UserProfileData",
-      "description": "User profile state and properties",
+    "UserVaultDocument": {
+      "title": "UserVaultDocument",
+      "description": "Opt-in user-scoped cloud vault document storing companion profile state, workspace logic buffer, or attested somatic entropy archive metadata.",
       "type": "object",
       "properties": {
-        "entropy": { "type": "number" },
-        "trust": { "type": "number" },
-        "stress": { "type": "number" }
-      }
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated owner UID matching the parent userId path variable.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "docType": {
+          "type": "string",
+          "description": "Category of the persisted vault record.",
+          "enum": ["profile", "workspace_memory", "entropy_archive", "snapshot_manifest"],
+          "maxLength": 64
+        },
+        "name": {
+          "type": "string",
+          "description": "Human-readable profile or archive identifier.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "canonicalHash": {
+          "type": "string",
+          "description": "Canonical SHA-256 or invariant checksum digest.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "schemaVersion": {
+          "type": "string",
+          "description": "KinGen Apex schema version tag.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "content": {
+          "type": "string",
+          "description": "Optional text or logic buffer payload.",
+          "maxLength": 50000
+        },
+        "entropy": {
+          "type": "number",
+          "description": "Normalized somatic entropy scalar [0-100]."
+        },
+        "trust": {
+          "type": "number",
+          "description": "Normalized relational trust scalar [0-100]."
+        },
+        "stress": {
+          "type": "number",
+          "description": "Normalized somatic stress scalar [0-100]."
+        },
+        "versionNum": {
+          "type": "number",
+          "description": "Monotonic optimistic concurrency version counter."
+        },
+        "payloadMap": {
+          "type": "object",
+          "description": "Structured partition map for profile slots and thermodynamic invariants."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "docType",
+        "name",
+        "canonicalHash",
+        "schemaVersion",
+        "content",
+        "entropy",
+        "trust",
+        "stress",
+        "versionNum",
+        "payloadMap",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "users/{userId}/data/{docId}": {
-      "schema": "UserProfileData",
-      "description": "User saved states"
+      "schema": "UserVaultDocument",
+      "description": "Strictly isolated owner-scoped vault documents for opt-in Firebase cloud sync."
     }
   }
 }

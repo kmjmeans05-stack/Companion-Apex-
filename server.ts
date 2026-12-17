@@ -858,18 +858,46 @@ ${somaticMap || '{Insert Hanzi-Anchor definitions here}'}
     }
   });
 
-  // Vite middleware for development
-  if (process.env.NODE_ENV !== "production") {
+  // Serve compiled static bundle when available to avoid dev-mode HTTP module bursts
+  // hitting preview proxy rate limits; fall back to Vite middleware when dist is absent.
+  const distPath = getRootPath("dist");
+  const distIndexPath = path.join(distPath, "index.html");
+  const useBuiltStatic =
+    process.env.USE_VITE_DEV_MIDDLEWARE !== "true" &&
+    fs.existsSync(distIndexPath);
+
+  if (!useBuiltStatic && process.env.NODE_ENV !== "production") {
+    app.use((req, res, next) => {
+      if (req.url.includes('/node_modules/.vite/deps/') && req.url.includes('v=')) {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      }
+      next();
+    });
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = getRootPath("dist");
-    app.use(express.static(distPath));
-    app.get("*", (req, res) => {
-      res.sendFile(path.join(distPath, "index.html"));
+    app.use(
+      "/assets",
+      express.static(path.join(distPath, "assets"), {
+        maxAge: "1y",
+        immutable: true,
+      })
+    );
+    app.use(
+      express.static(distPath, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith(".html")) {
+            res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+          }
+        },
+      })
+    );
+    app.get("*", (_req, res) => {
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+      res.sendFile(distIndexPath);
     });
   }
 

@@ -14,6 +14,7 @@ import {
   RotateCcw,
   ArrowRight,
 } from 'lucide-react';
+import { Tooltip } from './Tooltip';
 
 export interface TraitCentrifugeProps {
   onNavigateTab?: (tab: string) => void;
@@ -204,7 +205,19 @@ export const TraitCentrifuge: React.FC<TraitCentrifugeProps> = ({ onNavigateTab 
             onClick={handleRunCycle}
             className="px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-mono font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <Tooltip
+              align="center"
+              content={
+                <div className="text-left font-sans space-y-1">
+                  <div className="font-semibold text-zinc-100">Direct Mutation &amp; Fixation Sync</div>
+                  <p className="text-[11px] text-zinc-300 leading-snug">
+                    Executes one Haldane/Vox Day selection step and immediately syncs fixated alleles into the active Evolutionary Matrix store.
+                  </p>
+                </div>
+              }
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+            </Tooltip>
             <span>Run Centrifuge Cycle</span>
           </button>
 
@@ -214,7 +227,19 @@ export const TraitCentrifuge: React.FC<TraitCentrifugeProps> = ({ onNavigateTab 
             disabled={activeMatrix.length === 0}
             className="px-3 py-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-40 border border-emerald-500/40 text-xs font-mono text-emerald-300 flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
           >
-            <CheckCircle2 className="w-3.5 h-3.5" />
+            <Tooltip
+              align="center"
+              content={
+                <div className="text-left font-sans space-y-1">
+                  <div className="font-semibold text-zinc-100">Direct Companion Trait Sync</div>
+                  <p className="text-[11px] text-zinc-300 leading-snug">
+                    Synchronizes all fixated phenotypes from the Centrifuge chamber directly into the active Companion Traits and Important Facts partitions.
+                  </p>
+                </div>
+              }
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+            </Tooltip>
             <span>Sync Fixated to Companion</span>
           </button>
 

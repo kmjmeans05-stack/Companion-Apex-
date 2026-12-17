@@ -3,6 +3,69 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { SchemaAuditService } from '../services/schemaAuditService';
 import { getDefaultSystemIds, getDefaultSystemConfigs } from '../data/apexSystemsRegistry';
 import { recordSetStateCall } from '../services/recursionMonitor';
+import type { AlignmentMode, ArchetypePoolMode } from '../data/archetypePsychologyLibrary';
+import {
+  getMathBaselineByVersion,
+  LATEST_MATH_BASELINE_VERSION,
+  type MathBaselineVersion,
+} from '../constants/mathBaselines';
+import { FOUNDATION_GENERATOR_VERSION } from '../utils/deterministicFieldRng';
+import type { FieldProvenanceState } from '../services/psychologicalCoherenceResolver';
+
+export type { MathBaselineVersion, FieldProvenanceState };
+export type CompanionGender = 'Female' | 'Male' | 'Non-Binary';
+export type CompanionGenderPreference = 'any' | 'female' | 'male' | 'non-binary';
+export type TraitGatingSourceMode = 'hardcoded_baseline' | 'deterministic_custom' | 'stochastic_hybrid';
+export type WorkspaceMode = 'guided' | 'studio' | 'architect';
+
+export interface FoundationRandomizerSections {
+  identity: boolean;
+  psychology: boolean;
+  drivers: boolean;
+}
+
+export interface FoundationUndoSnapshot {
+  id: string;
+  label: string;
+  timestamp: string;
+  traits: Record<string, any>;
+  fieldProvenance: Record<string, FieldProvenanceState>;
+  fieldRerollCounters: Record<string, number>;
+  invalidatedFields: string[];
+}
+
+export interface FoundationRandomizerConfig {
+  genomeVersion: string;
+  workspaceMode: WorkspaceMode;
+  autoRandomizeUnpickedOnGenerate: boolean;
+  respectEditedFields: boolean;
+  alignmentMode: AlignmentMode;
+  archetypePoolMode: ArchetypePoolMode;
+  enabledSections: FoundationRandomizerSections;
+  fieldProvenance: Record<string, FieldProvenanceState>;
+  fieldRerollCounters: Record<string, number>;
+  invalidatedFields: string[];
+  undoStack: FoundationUndoSnapshot[];
+  /** Synchronized mirror of LOCKED keys in fieldProvenance for backwards compatibility */
+  lockedFields: string[];
+  /** Synchronized mirror of USER_EDITED keys in fieldProvenance for backwards compatibility */
+  editedFields: string[];
+}
+
+/**
+ * Separated runtime Allostatic Regulation configuration (Layer 4).
+ * Distinct from Foundation Randomization (Layer 1/2) and Mathematical Trait Gating.
+ */
+export interface AllostaticRegulationConfig {
+  engineMode: 'v20_4' | 'v3_0' | 'hybrid';
+  coldStartTrustBias: number;
+  recoveryDecayLambda: number;
+  cortisolLagMinTurns: number;
+  cortisolLagMaxTurns: number;
+  deadbandEnter: number;
+  deadbandEscape: number;
+  zeroSycophancyFriction: number;
+}
 
 export interface GeneratorOptions {
   entropy: number;
@@ -12,6 +75,7 @@ export interface GeneratorOptions {
   useThinking: boolean;
   complexity: string;
   theme: string;
+  genderPreference?: CompanionGenderPreference;
   customRules: string;
   squeezeboxCompression: string;
   logicBurgerStrictness: string;
@@ -24,6 +88,7 @@ export interface GeneratorOptions {
   useGoogleSearch: boolean;
   compilerModel: string;
   isLocalMode: boolean;
+  enableFirebaseSync?: boolean;
   customApiKey?: string;
   isAutoSyncActive?: boolean;
   sessionBudget?: number;
@@ -46,18 +111,95 @@ export interface LatencySample {
   tokens: number;
 }
 
+export interface TraitRarityWeights {
+  common: number;
+  rare: number;
+  epic: number;
+  legendary: number;
+}
+
+export type TraitCategoryKey =
+  | 'Personality'
+  | 'Quirk'
+  | 'Flaw'
+  | 'Skill'
+  | 'Background'
+  | 'Motivation'
+  | 'Fear';
+
+export type TraitCategoryWeights = Record<TraitCategoryKey, number>;
+
+export interface TraitGatingThermodynamics {
+  recoveryDecayLambda: number;
+  turnTaxLockTurns: number;
+  turnTaxFrictionMultiplier: number;
+  elevatedStressThreshold: number;
+  criticalStressThreshold: number;
+  gutLockStabilityCutoff: number;
+  heartFlowStabilityCutoff: number;
+  avoidanceBaseline: number;
+  dynamicFrictionBaseline: number;
+}
+
+export interface TraitGatingModuleToggles {
+  enableWeightCoefficients: boolean;
+  enableSigmoidCalibration: boolean;
+  enableThermodynamicRecovery: boolean;
+  enableTurnTaxLock: boolean;
+  enableStressDependencyFilter: boolean;
+}
+
+export interface SecondaryBulkheadThresholds {
+  headMin: number;
+  gutMax: number;
+  structuralDriftCutoff: number;
+  failsafeDriftCutoff: number;
+}
+
+export interface BulkheadDriftTelemetryEntry {
+  id: string;
+  timestamp: string;
+  trigger: 'ENGINE_DELTA' | 'LAB_CALIBRATION' | 'SINO_BIND' | 'GATING_UPDATE' | 'MANUAL_PROBE';
+  primaryBulkhead: 'HEART' | 'HEAD' | 'GUT';
+  secondaryBulkhead: 'HEAD' | 'GUT' | 'STRUCTURAL' | 'FAILSAFE';
+  sRaw: number;
+  sSmooth: number;
+  sMod: number;
+  driftDelta: number;
+  driftPercent: number;
+  activeSinoLock: string;
+  severity: 'NOMINAL' | 'ELEVATED' | 'CRITICAL';
+  somaticVector: string;
+}
+
 export interface TraitGatingConfig {
   enabled: boolean;
+  gatingSourceMode?: TraitGatingSourceMode;
+  deterministicGatingMode?: 'deterministic_custom' | 'stochastic_hybrid';
+  customNoiseFloor?: number;
   mathematicalThreshold: number;
   enforcePrerequisites: boolean;
   enforceExclusions: boolean;
   somaticDriftTolerance: number;
   physicalDirectiveWeight: number;
   psychologicalDirectiveWeight: number;
+  sigmoidMidpoint?: number;
+  sigmoidSlopeOverride?: number;
+  anomalyTriggerCutoff?: number;
+  anomalyDecayRate?: number;
+  anomalyPreserveRate?: number;
+  baseVarianceNoise?: number;
+  preferredTraitBoost?: number;
+  rarityWeights?: TraitRarityWeights;
+  categoryWeights?: TraitCategoryWeights;
+  thermodynamics?: TraitGatingThermodynamics;
+  secondaryBulkheadThresholds?: SecondaryBulkheadThresholds;
+  modules?: TraitGatingModuleToggles;
 }
 
 export interface RngOptions {
   seed: string;
+  baselineVersion?: MathBaselineVersion;
   distribution: string;
   algorithm: string;
   minAge: number;
@@ -124,6 +266,8 @@ export interface TraitGateManifest {
   activeSystemIds?: string[];
   boundaryHardening?: boolean;
   compatibilityFloor?: number;
+  categoryWeights?: TraitCategoryWeights;
+  thermodynamics?: TraitGatingThermodynamics;
 }
 
 export interface TraitGateAnalytics {
@@ -243,14 +387,41 @@ export function computeTraitGateManifest(
     excluded.add('t_adaptable');
   }
 
-  // Compute dynamic rarity curve from depth & entropy
+  // Compute dynamic rarity curve from effective traitGating (respecting versioned baseline vs custom)
+  const rawGating = rngOptions?.traitGating;
+  const gating = resolveEffectiveTraitGating(rawGating, rngOptions?.baselineVersion);
+  const isBaselineMode = gating.gatingSourceMode === 'hardcoded_baseline';
+  const useCustomWeights =
+    !isBaselineMode &&
+    gating.enabled !== false &&
+    gating.modules?.enableWeightCoefficients !== false &&
+    Boolean(gating.rarityWeights);
   const entropyNorm = Math.min(1, Math.max(0, (options.entropy ?? 60) / 100));
   const epicBoost = depth === 'level13' ? 0.04 : depth === 'deep' ? 0.02 : 0;
   const legendaryBoost = entropyNorm > 0.7 && hasQuantumDepth ? 0.03 : 0;
-  const common = Number(Math.max(0.40, 0.60 - epicBoost - legendaryBoost).toFixed(2));
-  const rare = 0.25;
-  const epic = Number((0.10 + epicBoost).toFixed(2));
-  const legendary = Number((0.05 + legendaryBoost).toFixed(2));
+
+  let common: number;
+  let rare: number;
+  let epic: number;
+  let legendary: number;
+
+  if (useCustomWeights && gating?.rarityWeights) {
+    const rw = gating.rarityWeights;
+    const rawCommon = Math.max(0.05, rw.common);
+    const rawRare = Math.max(0.02, rw.rare);
+    const rawEpic = Math.max(0.01, rw.epic);
+    const rawLegendary = Math.max(0.005, rw.legendary);
+    const sum = rawCommon + rawRare + rawEpic + rawLegendary;
+    common = Number((rawCommon / sum).toFixed(3));
+    rare = Number((rawRare / sum).toFixed(3));
+    epic = Number((rawEpic / sum).toFixed(3));
+    legendary = Number((rawLegendary / sum).toFixed(3));
+  } else {
+    common = Number(Math.max(0.40, 0.60 - epicBoost - legendaryBoost).toFixed(2));
+    rare = 0.25;
+    epic = Number((0.10 + epicBoost).toFixed(2));
+    legendary = Number((0.05 + legendaryBoost).toFixed(2));
+  }
 
   const version =
     options.engineMode === 'v3_0'
@@ -262,20 +433,34 @@ export function computeTraitGateManifest(
   const compatibilityFloor =
     strictness === 'absolute' ? 82 : strictness === 'strict' ? 70 : 55;
 
+  const customNoise =
+    typeof gating?.baseVarianceNoise === 'number'
+      ? Number(Math.max(0.05, gating.baseVarianceNoise + entropyNorm * 0.4).toFixed(3))
+      : Number((1.0 + entropyNorm * 0.7).toFixed(2));
+
+  const customFixation =
+    typeof gating?.mathematicalThreshold === 'number'
+      ? Number(Math.min(0.98, Math.max(0.35, gating.mathematicalThreshold)).toFixed(2))
+      : mathStrictness === 'strict'
+        ? 0.85
+        : 0.70;
+
   return {
     version,
     strictness,
     somaticPriority,
     probabilityCurves: { common, rare, epic, legendary },
     anomalyPenaltyActive: rngOptions?.enableRareAnomalyPenalty ?? true,
-    baseVarianceNoise: Number((1.0 + entropyNorm * 0.7).toFixed(2)),
-    fixationThreshold: mathStrictness === 'strict' ? 0.85 : 0.70,
+    baseVarianceNoise: customNoise,
+    fixationThreshold: customFixation,
     allowedCategories: [...ALL_TRAIT_CATEGORIES],
     excludedTraitIds: Array.from(excluded),
     preferredTraitIds: Array.from(preferred),
     activeSystemIds: Array.from(selectedIds),
     boundaryHardening,
     compatibilityFloor,
+    categoryWeights: gating?.categoryWeights ? { ...gating.categoryWeights } : { ...DEFAULT_TRAIT_CATEGORY_WEIGHTS },
+    thermodynamics: gating?.thermodynamics ? { ...gating.thermodynamics } : { ...DEFAULT_TRAIT_GATING_THERMODYNAMICS },
   };
 }
 
@@ -284,9 +469,12 @@ export interface GeneratorState {
   traitGateManifest: TraitGateManifest;
   options: GeneratorOptions;
   rngOptions: RngOptions;
+  foundationRandomizer: FoundationRandomizerConfig;
+  allostaticConfig: AllostaticRegulationConfig;
   analytics: TraitGateAnalytics;
   rollbackRingBuffer: RollbackRingSlot[];
   immutableEvolutionLog: ReadonlyArray<ImmutableEvolutionEntry>;
+  sinoLockDriftLog: BulkheadDriftTelemetryEntry[];
   xp: number;
   level: number;
   isProgressionCollapsed: boolean;
@@ -304,6 +492,26 @@ export interface GeneratorState {
   };
   setOptions: (options: Partial<GeneratorOptions>) => void;
   setRngOptions: (rngOptions: Partial<RngOptions>) => void;
+  updateTraitGating: (patch: Partial<TraitGatingConfig>) => void;
+  updateTraitGatingWeight: (scope: 'rarity' | 'category' | 'directive', key: string, value: number) => void;
+  toggleTraitGatingModule: (moduleKey: keyof TraitGatingModuleToggles) => void;
+  resetTraitGatingDefaults: () => void;
+  setMathBaselineVersion: (version: MathBaselineVersion) => void;
+  applyHardcodedRngBaseline: (version?: MathBaselineVersion) => void;
+  updateAllostaticConfig: (patch: Partial<AllostaticRegulationConfig>) => void;
+  updateFoundationRandomizer: (patch: Partial<FoundationRandomizerConfig>) => void;
+  setWorkspaceMode: (mode: WorkspaceMode) => void;
+  setFieldProvenance: (fieldKey: string, state: FieldProvenanceState) => void;
+  setFieldProvenanceBatch: (updates: Record<string, FieldProvenanceState>) => void;
+  toggleLockedField: (fieldKey: string) => void;
+  markFieldEdited: (fieldKey: string) => void;
+  unlockAllFields: () => void;
+  clearEditedFields: () => void;
+  setInvalidatedFields: (fields: string[]) => void;
+  pushFoundationUndo: (snapshot: Omit<FoundationUndoSnapshot, 'id' | 'timestamp'>) => void;
+  popFoundationUndo: () => FoundationUndoSnapshot | null;
+  appendBulkheadDriftLog: (entry: Omit<BulkheadDriftTelemetryEntry, 'id'> & { id?: string }) => void;
+  clearBulkheadDriftLog: () => void;
   pushRollbackSlot: (slot: Omit<RollbackRingSlot, 'id'> & { id?: string }) => void;
   clearRollbackBuffer: () => void;
   appendImmutableEvolutionLog: (entry: {
@@ -343,6 +551,7 @@ const INITIAL_OPTIONS: GeneratorOptions = {
   useThinking: true,
   complexity: 'high',
   theme: 'modern',
+  genderPreference: 'any',
   customRules: '',
   squeezeboxCompression: 'extreme',
   logicBurgerStrictness: 'absolute',
@@ -354,7 +563,8 @@ const INITIAL_OPTIONS: GeneratorOptions = {
   advancedCompression: false,
   useGoogleSearch: false,
   compilerModel: 'gemini-3.1-pro-preview',
-  isLocalMode: false,
+  isLocalMode: true,
+  enableFirebaseSync: false,
   isAutoSyncActive: true,
   sessionBudget: 30000,
   debugMode: false,
@@ -370,30 +580,294 @@ const INITIAL_OPTIONS: GeneratorOptions = {
   tokenWarnRatio: 0.8,
 };
 
+export const DEFAULT_TRAIT_RARITY_WEIGHTS: TraitRarityWeights = {
+  common: 0.60,
+  rare: 0.25,
+  epic: 0.10,
+  legendary: 0.05,
+};
+
+export const DEFAULT_TRAIT_CATEGORY_WEIGHTS: TraitCategoryWeights = {
+  Personality: 1.0,
+  Quirk: 1.0,
+  Flaw: 1.0,
+  Skill: 1.0,
+  Background: 1.0,
+  Motivation: 1.0,
+  Fear: 1.0,
+};
+
+export const DEFAULT_TRAIT_GATING_THERMODYNAMICS: TraitGatingThermodynamics = {
+  recoveryDecayLambda: 0.035,
+  turnTaxLockTurns: 3,
+  turnTaxFrictionMultiplier: 0.85,
+  elevatedStressThreshold: 40,
+  criticalStressThreshold: 70,
+  gutLockStabilityCutoff: 0.35,
+  heartFlowStabilityCutoff: 0.75,
+  avoidanceBaseline: 0.20,
+  dynamicFrictionBaseline: 0.15,
+};
+
+export const DEFAULT_TRAIT_GATING_MODULES: TraitGatingModuleToggles = {
+  enableWeightCoefficients: true,
+  enableSigmoidCalibration: true,
+  enableThermodynamicRecovery: true,
+  enableTurnTaxLock: true,
+  enableStressDependencyFilter: true,
+};
+
+export const DEFAULT_SECONDARY_BULKHEAD_THRESHOLDS: SecondaryBulkheadThresholds = {
+  headMin: 0.35,
+  gutMax: 0.35,
+  structuralDriftCutoff: 0.14,
+  failsafeDriftCutoff: 0.25,
+};
+
+export const DEFAULT_TRAIT_GATING_CONFIG: TraitGatingConfig = {
+  enabled: true,
+  gatingSourceMode: 'deterministic_custom',
+  deterministicGatingMode: 'deterministic_custom',
+  customNoiseFloor: 0.05,
+  mathematicalThreshold: 0.75,
+  enforcePrerequisites: true,
+  enforceExclusions: true,
+  somaticDriftTolerance: 0.2,
+  physicalDirectiveWeight: 0.5,
+  psychologicalDirectiveWeight: 0.5,
+  sigmoidMidpoint: 0.50,
+  sigmoidSlopeOverride: 8.0,
+  anomalyTriggerCutoff: 0.90,
+  anomalyDecayRate: 3.0,
+  anomalyPreserveRate: 0.05,
+  baseVarianceNoise: 0.20,
+  preferredTraitBoost: 1.65,
+  rarityWeights: { ...DEFAULT_TRAIT_RARITY_WEIGHTS },
+  categoryWeights: { ...DEFAULT_TRAIT_CATEGORY_WEIGHTS },
+  thermodynamics: { ...DEFAULT_TRAIT_GATING_THERMODYNAMICS },
+  secondaryBulkheadThresholds: { ...DEFAULT_SECONDARY_BULKHEAD_THRESHOLDS },
+  modules: { ...DEFAULT_TRAIT_GATING_MODULES },
+};
+
+/**
+ * Reference to the immutable code-level canonical mathematical baseline.
+ * Kept strictly outside mutable persisted state (persisted store holds only baselineVersion + custom overrides).
+ */
+export const HARDCODED_RNG_BASELINE = getMathBaselineByVersion(LATEST_MATH_BASELINE_VERSION);
+
+export const DEFAULT_ALLOSTATIC_CONFIG: AllostaticRegulationConfig = {
+  engineMode: 'v20_4',
+  coldStartTrustBias: 0.15,
+  recoveryDecayLambda: 0.035,
+  cortisolLagMinTurns: 14,
+  cortisolLagMaxTurns: 18,
+  deadbandEnter: 0.32,
+  deadbandEscape: 0.35,
+  zeroSycophancyFriction: 0.85,
+};
+
+export const DEFAULT_FOUNDATION_RANDOMIZER: FoundationRandomizerConfig = {
+  genomeVersion: FOUNDATION_GENERATOR_VERSION,
+  workspaceMode: 'studio',
+  autoRandomizeUnpickedOnGenerate: true,
+  respectEditedFields: true,
+  alignmentMode: 'relational',
+  archetypePoolMode: 'wing_matched',
+  enabledSections: {
+    identity: true,
+    psychology: true,
+    drivers: true,
+  },
+  fieldProvenance: {},
+  fieldRerollCounters: {},
+  invalidatedFields: [],
+  undoStack: [],
+  lockedFields: [],
+  editedFields: [],
+};
+
+function deriveMirroredListsFromProvenance(
+  provenance: Record<string, FieldProvenanceState>
+): { lockedFields: string[]; editedFields: string[] } {
+  const lockedFields: string[] = [];
+  const editedFields: string[] = [];
+  for (const [k, state] of Object.entries(provenance)) {
+    if (state === 'LOCKED') lockedFields.push(k);
+    else if (state === 'USER_EDITED') editedFields.push(k);
+  }
+  return { lockedFields, editedFields };
+}
+
+export function mergeFoundationRandomizerConfig(
+  base?: Partial<FoundationRandomizerConfig>,
+  patch?: Partial<FoundationRandomizerConfig>
+): FoundationRandomizerConfig {
+  const nextProvenance: Record<string, FieldProvenanceState> = {
+    ...(base?.fieldProvenance || {}),
+  };
+
+  // Migrate legacy lockedFields / editedFields when fieldProvenance wasn't populated yet
+  if (Object.keys(nextProvenance).length === 0) {
+    for (const k of base?.editedFields || []) {
+      nextProvenance[k] = 'USER_EDITED';
+    }
+    for (const k of base?.lockedFields || []) {
+      nextProvenance[k] = 'LOCKED';
+    }
+  }
+
+  if (patch?.fieldProvenance) {
+    Object.assign(nextProvenance, patch.fieldProvenance);
+  }
+  if (Array.isArray(patch?.editedFields) && !patch?.fieldProvenance) {
+    for (const k of Object.keys(nextProvenance)) {
+      if (nextProvenance[k] === 'USER_EDITED' && !patch.editedFields.includes(k)) {
+        nextProvenance[k] = 'GENERATED';
+      }
+    }
+    for (const k of patch.editedFields) {
+      if (nextProvenance[k] !== 'LOCKED') nextProvenance[k] = 'USER_EDITED';
+    }
+  }
+  if (Array.isArray(patch?.lockedFields) && !patch?.fieldProvenance) {
+    for (const k of Object.keys(nextProvenance)) {
+      if (nextProvenance[k] === 'LOCKED' && !patch.lockedFields.includes(k)) {
+        nextProvenance[k] = 'GENERATED';
+      }
+    }
+    for (const k of patch.lockedFields) {
+      nextProvenance[k] = 'LOCKED';
+    }
+  }
+
+  const mirrors = deriveMirroredListsFromProvenance(nextProvenance);
+
+  return {
+    ...DEFAULT_FOUNDATION_RANDOMIZER,
+    ...(base || {}),
+    ...(patch || {}),
+    genomeVersion: patch?.genomeVersion || base?.genomeVersion || FOUNDATION_GENERATOR_VERSION,
+    workspaceMode: patch?.workspaceMode || base?.workspaceMode || 'studio',
+    enabledSections: {
+      ...DEFAULT_FOUNDATION_RANDOMIZER.enabledSections,
+      ...(base?.enabledSections || {}),
+      ...(patch?.enabledSections || {}),
+    },
+    fieldProvenance: nextProvenance,
+    fieldRerollCounters: {
+      ...(base?.fieldRerollCounters || {}),
+      ...(patch?.fieldRerollCounters || {}),
+    },
+    invalidatedFields: Array.isArray(patch?.invalidatedFields)
+      ? Array.from(new Set(patch.invalidatedFields))
+      : Array.isArray(base?.invalidatedFields)
+        ? Array.from(new Set(base.invalidatedFields))
+        : [],
+    undoStack: Array.isArray(patch?.undoStack)
+      ? patch.undoStack.slice(0, 15)
+      : Array.isArray(base?.undoStack)
+        ? base.undoStack.slice(0, 15)
+        : [],
+    lockedFields: mirrors.lockedFields,
+    editedFields: mirrors.editedFields,
+  };
+}
+
+export function mergeTraitGatingConfig(
+  base?: Partial<TraitGatingConfig>,
+  patch?: Partial<TraitGatingConfig>
+): TraitGatingConfig {
+  const merged = {
+    ...DEFAULT_TRAIT_GATING_CONFIG,
+    ...(base || {}),
+    ...(patch || {}),
+    rarityWeights: {
+      ...DEFAULT_TRAIT_RARITY_WEIGHTS,
+      ...(base?.rarityWeights || {}),
+      ...(patch?.rarityWeights || {}),
+    },
+    categoryWeights: {
+      ...DEFAULT_TRAIT_CATEGORY_WEIGHTS,
+      ...(base?.categoryWeights || {}),
+      ...(patch?.categoryWeights || {}),
+    },
+    thermodynamics: {
+      ...DEFAULT_TRAIT_GATING_THERMODYNAMICS,
+      ...(base?.thermodynamics || {}),
+      ...(patch?.thermodynamics || {}),
+    },
+    secondaryBulkheadThresholds: {
+      ...DEFAULT_SECONDARY_BULKHEAD_THRESHOLDS,
+      ...(base?.secondaryBulkheadThresholds || {}),
+      ...(patch?.secondaryBulkheadThresholds || {}),
+    },
+    modules: {
+      ...DEFAULT_TRAIT_GATING_MODULES,
+      ...(base?.modules || {}),
+      ...(patch?.modules || {}),
+    },
+  };
+
+  if (patch?.gatingSourceMode) {
+    merged.gatingSourceMode = patch.gatingSourceMode;
+    if (patch.gatingSourceMode === 'deterministic_custom') {
+      merged.deterministicGatingMode = 'deterministic_custom';
+    } else if (patch.gatingSourceMode === 'stochastic_hybrid' || patch.gatingSourceMode === 'hardcoded_baseline') {
+      merged.deterministicGatingMode = 'stochastic_hybrid';
+    }
+  } else if (patch?.deterministicGatingMode && merged.gatingSourceMode !== 'hardcoded_baseline') {
+    merged.gatingSourceMode = patch.deterministicGatingMode;
+  } else if (!merged.gatingSourceMode) {
+    merged.gatingSourceMode = merged.deterministicGatingMode || 'deterministic_custom';
+  }
+
+  return merged;
+}
+
+/**
+ * Resolves the effective TraitGatingConfig used by the mathematical engine.
+ * In 'hardcoded_baseline' mode, resolves strictly against the immutable code-level
+ * baseline registry for the requested baselineVersion.
+ */
+export function resolveEffectiveTraitGating(
+  gating?: Partial<TraitGatingConfig>,
+  baselineVersion?: MathBaselineVersion
+): TraitGatingConfig {
+  const merged = mergeTraitGatingConfig(gating);
+  if (merged.gatingSourceMode === 'hardcoded_baseline') {
+    const base = getMathBaselineByVersion(baselineVersion).traitGating;
+    return {
+      ...base,
+      enabled: merged.enabled,
+      enforcePrerequisites: merged.enforcePrerequisites,
+      enforceExclusions: merged.enforceExclusions,
+      rarityWeights: { ...base.rarityWeights },
+      categoryWeights: { ...base.categoryWeights },
+      thermodynamics: { ...base.thermodynamics },
+      secondaryBulkheadThresholds: { ...base.secondaryBulkheadThresholds },
+      modules: { ...base.modules },
+    };
+  }
+  return merged;
+}
+
 const INITIAL_RNG_OPTIONS: RngOptions = {
   seed: '',
-  distribution: 'uniform',
-  algorithm: 'mulberry32',
-  minAge: 18,
-  maxAge: 60,
-  minTraits: 5,
-  maxTraits: 10,
-  rarityBias: 'balanced',
+  baselineVersion: LATEST_MATH_BASELINE_VERSION,
+  distribution: HARDCODED_RNG_BASELINE.distribution,
+  algorithm: HARDCODED_RNG_BASELINE.algorithm,
+  minAge: HARDCODED_RNG_BASELINE.minAge,
+  maxAge: HARDCODED_RNG_BASELINE.maxAge,
+  minTraits: HARDCODED_RNG_BASELINE.minTraits,
+  maxTraits: HARDCODED_RNG_BASELINE.maxTraits,
+  rarityBias: HARDCODED_RNG_BASELINE.rarityBias,
   customWeightings: '',
   conditionalLogic: '',
-  includeTraits: true,
-  enableRareAnomalyPenalty: true,
-  sigmoidKValue: 5.0,
-  sValue: 0.85,
-  traitGating: {
-    enabled: true,
-    mathematicalThreshold: 0.75,
-    enforcePrerequisites: true,
-    enforceExclusions: true,
-    somaticDriftTolerance: 0.2,
-    physicalDirectiveWeight: 0.5,
-    psychologicalDirectiveWeight: 0.5,
-  },
+  includeTraits: HARDCODED_RNG_BASELINE.includeTraits,
+  enableRareAnomalyPenalty: HARDCODED_RNG_BASELINE.enableRareAnomalyPenalty,
+  sigmoidKValue: HARDCODED_RNG_BASELINE.sigmoidKValue,
+  sValue: HARDCODED_RNG_BASELINE.sValue,
+  traitGating: mergeTraitGatingConfig(),
 };
 
 const getTodayIsoDate = () => new Date().toISOString().slice(0, 10);
@@ -452,12 +926,85 @@ function applyXpGain(currentXp: number, currentLevel: number, addedXp: number): 
   return { xp: newXp, level: newLevel };
 }
 
+export function migratePersistedGeneratorState(
+  persistedState: any,
+  currentState?: GeneratorState | number
+): GeneratorState {
+  const baseState: any =
+    currentState && typeof currentState === 'object' ? currentState : {};
+  if (!persistedState || typeof persistedState !== 'object') {
+    return baseState as GeneratorState;
+  }
+  const mergedOptions: GeneratorOptions = {
+    ...INITIAL_OPTIONS,
+    ...(persistedState.options || {}),
+    selectedSystemIds:
+      persistedState.options?.selectedSystemIds || getDefaultSystemIds(),
+    systemConfigs:
+      persistedState.options?.systemConfigs || getDefaultSystemConfigs(),
+  };
+
+  // Strip any legacy embedded baseline blobs; persist only baselineVersion + custom overrides
+  const rawRng = { ...(persistedState.rngOptions || {}) };
+  delete (rawRng as any).hardcodedBaselineSnapshot;
+  const resolvedBaselineVersion: MathBaselineVersion =
+    rawRng.baselineVersion === 'apex-baseline-v21.0'
+      ? 'apex-baseline-v21.0'
+      : LATEST_MATH_BASELINE_VERSION;
+
+  const mergedRngOptions: RngOptions = {
+    ...INITIAL_RNG_OPTIONS,
+    ...rawRng,
+    baselineVersion: resolvedBaselineVersion,
+    traitGating: mergeTraitGatingConfig(
+      INITIAL_RNG_OPTIONS.traitGating,
+      rawRng.traitGating
+    ),
+  };
+
+  const mergedAllostaticConfig: AllostaticRegulationConfig = {
+    ...DEFAULT_ALLOSTATIC_CONFIG,
+    ...(persistedState.allostaticConfig || {}),
+    engineMode:
+      persistedState.allostaticConfig?.engineMode ||
+      mergedOptions.engineMode ||
+      'v20_4',
+  };
+
+  const mergedApiStats = {
+    lastLatency: persistedState.apiStats?.lastLatency ?? 0,
+    totalTokens: persistedState.apiStats?.totalTokens ?? 0,
+    totalRequests: persistedState.apiStats?.totalRequests ?? 0,
+    latencyHistory: Array.isArray(persistedState.apiStats?.latencyHistory)
+      ? persistedState.apiStats.latencyHistory.slice(-24)
+      : [],
+  };
+
+  const mergedFoundationRandomizer = mergeFoundationRandomizerConfig(
+    DEFAULT_FOUNDATION_RANDOMIZER,
+    persistedState.foundationRandomizer
+  );
+
+  return {
+    ...baseState,
+    ...persistedState,
+    options: mergedOptions,
+    rngOptions: mergedRngOptions,
+    allostaticConfig: mergedAllostaticConfig,
+    foundationRandomizer: mergedFoundationRandomizer,
+    apiStats: mergedApiStats,
+    traitGateManifest: computeTraitGateManifest(mergedOptions, mergedRngOptions),
+  };
+}
+
 export const useGeneratorStore = create<GeneratorState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       schemaVersion: '20.4',
       options: INITIAL_OPTIONS,
       rngOptions: INITIAL_RNG_OPTIONS,
+      foundationRandomizer: mergeFoundationRandomizerConfig(),
+      allostaticConfig: { ...DEFAULT_ALLOSTATIC_CONFIG },
       traitGateManifest: computeTraitGateManifest(INITIAL_OPTIONS, INITIAL_RNG_OPTIONS),
       analytics: {
         traitHitCounts: {},
@@ -475,6 +1022,7 @@ export const useGeneratorStore = create<GeneratorState>()(
       },
       rollbackRingBuffer: [],
       immutableEvolutionLog: Object.freeze([]),
+      sinoLockDriftLog: [],
       xp: 0,
       level: 1,
       isProgressionCollapsed: false,
@@ -498,12 +1046,320 @@ export const useGeneratorStore = create<GeneratorState>()(
       setRngOptions: (newRngOptions) => {
         recordSetStateCall('generatorStore');
         set((state) => {
-          const mergedRng = { ...state.rngOptions, ...newRngOptions };
+          const mergedRng: RngOptions = {
+            ...state.rngOptions,
+            ...newRngOptions,
+            traitGating: newRngOptions.traitGating
+              ? mergeTraitGatingConfig(state.rngOptions.traitGating, newRngOptions.traitGating)
+              : mergeTraitGatingConfig(state.rngOptions.traitGating),
+          };
           return {
             rngOptions: mergedRng,
             traitGateManifest: computeTraitGateManifest(state.options, mergedRng),
           };
         });
+      },
+      updateTraitGating: (patch) => {
+        recordSetStateCall('generatorStore');
+        set((state) => {
+          const nextGating = mergeTraitGatingConfig(state.rngOptions.traitGating, patch);
+          const mergedRng: RngOptions = {
+            ...state.rngOptions,
+            traitGating: nextGating,
+          };
+          return {
+            rngOptions: mergedRng,
+            traitGateManifest: computeTraitGateManifest(state.options, mergedRng),
+          };
+        });
+      },
+      updateTraitGatingWeight: (scope, key, value) => {
+        recordSetStateCall('generatorStore');
+        set((state) => {
+          const currentGating = mergeTraitGatingConfig(state.rngOptions.traitGating);
+          let nextGating = currentGating;
+          if (scope === 'rarity' && key in DEFAULT_TRAIT_RARITY_WEIGHTS) {
+            nextGating = mergeTraitGatingConfig(currentGating, {
+              rarityWeights: {
+                ...currentGating.rarityWeights!,
+                [key]: Math.max(0.01, Math.min(2.0, Number(value.toFixed(3)))),
+              },
+            });
+          } else if (scope === 'category' && key in DEFAULT_TRAIT_CATEGORY_WEIGHTS) {
+            nextGating = mergeTraitGatingConfig(currentGating, {
+              categoryWeights: {
+                ...currentGating.categoryWeights!,
+                [key]: Math.max(0.1, Math.min(3.0, Number(value.toFixed(2)))),
+              },
+            });
+          } else if (scope === 'directive') {
+            if (key === 'physicalDirectiveWeight') {
+              const clamped = Math.max(0.05, Math.min(0.95, Number(value.toFixed(2))));
+              nextGating = mergeTraitGatingConfig(currentGating, {
+                physicalDirectiveWeight: clamped,
+                psychologicalDirectiveWeight: Number((1 - clamped).toFixed(2)),
+              });
+            } else if (key === 'psychologicalDirectiveWeight') {
+              const clamped = Math.max(0.05, Math.min(0.95, Number(value.toFixed(2))));
+              nextGating = mergeTraitGatingConfig(currentGating, {
+                psychologicalDirectiveWeight: clamped,
+                physicalDirectiveWeight: Number((1 - clamped).toFixed(2)),
+              });
+            } else if (key === 'preferredTraitBoost') {
+              nextGating = mergeTraitGatingConfig(currentGating, {
+                preferredTraitBoost: Math.max(1.0, Math.min(3.0, Number(value.toFixed(2)))),
+              });
+            }
+          }
+          const mergedRng: RngOptions = {
+            ...state.rngOptions,
+            traitGating: nextGating,
+          };
+          return {
+            rngOptions: mergedRng,
+            traitGateManifest: computeTraitGateManifest(state.options, mergedRng),
+          };
+        });
+      },
+      toggleTraitGatingModule: (moduleKey) => {
+        recordSetStateCall('generatorStore');
+        set((state) => {
+          const currentGating = mergeTraitGatingConfig(state.rngOptions.traitGating);
+          const nextGating = mergeTraitGatingConfig(currentGating, {
+            modules: {
+              ...currentGating.modules!,
+              [moduleKey]: !currentGating.modules![moduleKey],
+            },
+          });
+          const mergedRng: RngOptions = {
+            ...state.rngOptions,
+            traitGating: nextGating,
+          };
+          return {
+            rngOptions: mergedRng,
+            traitGateManifest: computeTraitGateManifest(state.options, mergedRng),
+          };
+        });
+      },
+      resetTraitGatingDefaults: () => {
+        recordSetStateCall('generatorStore');
+        set((state) => {
+          const mergedRng: RngOptions = {
+            ...state.rngOptions,
+            traitGating: mergeTraitGatingConfig(),
+          };
+          return {
+            rngOptions: mergedRng,
+            traitGateManifest: computeTraitGateManifest(state.options, mergedRng),
+          };
+        });
+      },
+      setMathBaselineVersion: (version) => {
+        recordSetStateCall('generatorStore');
+        set((state) => {
+          const mergedRng: RngOptions = {
+            ...state.rngOptions,
+            baselineVersion: version,
+          };
+          return {
+            rngOptions: mergedRng,
+            traitGateManifest: computeTraitGateManifest(state.options, mergedRng),
+          };
+        });
+      },
+      applyHardcodedRngBaseline: (version) => {
+        recordSetStateCall('generatorStore');
+        set((state) => {
+          const targetVersion = version || state.rngOptions.baselineVersion || LATEST_MATH_BASELINE_VERSION;
+          const baseline = getMathBaselineByVersion(targetVersion);
+          const mergedRng: RngOptions = {
+            ...state.rngOptions,
+            baselineVersion: baseline.version,
+            algorithm: baseline.algorithm,
+            distribution: baseline.distribution,
+            minAge: baseline.minAge,
+            maxAge: baseline.maxAge,
+            minTraits: baseline.minTraits,
+            maxTraits: baseline.maxTraits,
+            rarityBias: baseline.rarityBias,
+            includeTraits: baseline.includeTraits,
+            enableRareAnomalyPenalty: baseline.enableRareAnomalyPenalty,
+            sigmoidKValue: baseline.sigmoidKValue,
+            sValue: baseline.sValue,
+            traitGating: resolveEffectiveTraitGating(
+              {
+                ...baseline.traitGating,
+                gatingSourceMode: 'hardcoded_baseline',
+              },
+              baseline.version
+            ),
+          };
+          return {
+            rngOptions: mergedRng,
+            traitGateManifest: computeTraitGateManifest(state.options, mergedRng),
+          };
+        });
+      },
+      updateAllostaticConfig: (patch) => {
+        recordSetStateCall('generatorStore');
+        set((state) => {
+          const nextAllostatic: AllostaticRegulationConfig = {
+            ...DEFAULT_ALLOSTATIC_CONFIG,
+            ...(state.allostaticConfig || {}),
+            ...patch,
+          };
+          const nextOptions = patch.engineMode
+            ? { ...state.options, engineMode: patch.engineMode }
+            : state.options;
+          return {
+            allostaticConfig: nextAllostatic,
+            options: nextOptions,
+            traitGateManifest: computeTraitGateManifest(nextOptions, state.rngOptions),
+          };
+        });
+      },
+      updateFoundationRandomizer: (patch) => {
+        recordSetStateCall('generatorStore');
+        set((state) => ({
+          foundationRandomizer: mergeFoundationRandomizerConfig(state.foundationRandomizer, patch),
+        }));
+      },
+      setWorkspaceMode: (mode) => {
+        recordSetStateCall('generatorStore');
+        set((state) => ({
+          foundationRandomizer: mergeFoundationRandomizerConfig(state.foundationRandomizer, {
+            workspaceMode: mode,
+          }),
+        }));
+      },
+      setFieldProvenance: (fieldKey, provenanceState) => {
+        set((state) => {
+          const current = mergeFoundationRandomizerConfig(state.foundationRandomizer);
+          const nextProv = { ...current.fieldProvenance, [fieldKey]: provenanceState };
+          return {
+            foundationRandomizer: mergeFoundationRandomizerConfig(current, {
+              fieldProvenance: nextProv,
+            }),
+          };
+        });
+      },
+      setFieldProvenanceBatch: (updates) => {
+        set((state) => {
+          const current = mergeFoundationRandomizerConfig(state.foundationRandomizer);
+          const nextProv = { ...current.fieldProvenance, ...updates };
+          return {
+            foundationRandomizer: mergeFoundationRandomizerConfig(current, {
+              fieldProvenance: nextProv,
+            }),
+          };
+        });
+      },
+      toggleLockedField: (fieldKey) => {
+        recordSetStateCall('generatorStore');
+        set((state) => {
+          const current = mergeFoundationRandomizerConfig(state.foundationRandomizer);
+          const prevState = current.fieldProvenance[fieldKey];
+          const nextState: FieldProvenanceState = prevState === 'LOCKED' ? 'USER_EDITED' : 'LOCKED';
+          const nextProv = { ...current.fieldProvenance, [fieldKey]: nextState };
+          return {
+            foundationRandomizer: mergeFoundationRandomizerConfig(current, {
+              fieldProvenance: nextProv,
+            }),
+          };
+        });
+      },
+      markFieldEdited: (fieldKey) => {
+        set((state) => {
+          const current = mergeFoundationRandomizerConfig(state.foundationRandomizer);
+          if (current.fieldProvenance[fieldKey] === 'LOCKED' || current.fieldProvenance[fieldKey] === 'USER_EDITED') {
+            return state;
+          }
+          const nextProv = { ...current.fieldProvenance, [fieldKey]: 'USER_EDITED' as FieldProvenanceState };
+          return {
+            foundationRandomizer: mergeFoundationRandomizerConfig(current, {
+              fieldProvenance: nextProv,
+            }),
+          };
+        });
+      },
+      unlockAllFields: () => {
+        recordSetStateCall('generatorStore');
+        set((state) => {
+          const current = mergeFoundationRandomizerConfig(state.foundationRandomizer);
+          const nextProv: Record<string, FieldProvenanceState> = {};
+          for (const [k, v] of Object.entries(current.fieldProvenance)) {
+            nextProv[k] = v === 'LOCKED' ? 'USER_EDITED' : v;
+          }
+          return {
+            foundationRandomizer: mergeFoundationRandomizerConfig(current, {
+              fieldProvenance: nextProv,
+            }),
+          };
+        });
+      },
+      clearEditedFields: () => {
+        set((state) => {
+          const current = mergeFoundationRandomizerConfig(state.foundationRandomizer);
+          const nextProv: Record<string, FieldProvenanceState> = {};
+          for (const [k, v] of Object.entries(current.fieldProvenance)) {
+            nextProv[k] = v === 'USER_EDITED' ? 'GENERATED' : v;
+          }
+          return {
+            foundationRandomizer: mergeFoundationRandomizerConfig(current, {
+              fieldProvenance: nextProv,
+            }),
+          };
+        });
+      },
+      setInvalidatedFields: (fields) => {
+        set((state) => ({
+          foundationRandomizer: mergeFoundationRandomizerConfig(state.foundationRandomizer, {
+            invalidatedFields: fields,
+          }),
+        }));
+      },
+      pushFoundationUndo: (snapshot) => {
+        set((state) => {
+          const current = mergeFoundationRandomizerConfig(state.foundationRandomizer);
+          const entry: FoundationUndoSnapshot = {
+            id: `undo_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+            timestamp: new Date().toISOString(),
+            ...snapshot,
+          };
+          return {
+            foundationRandomizer: mergeFoundationRandomizerConfig(current, {
+              undoStack: [entry, ...current.undoStack].slice(0, 15),
+            }),
+          };
+        });
+      },
+      popFoundationUndo: () => {
+        const current = mergeFoundationRandomizerConfig(get().foundationRandomizer);
+        if (current.undoStack.length === 0) return null;
+        const [top, ...rest] = current.undoStack;
+        set((state) => ({
+          foundationRandomizer: mergeFoundationRandomizerConfig(state.foundationRandomizer, {
+            fieldProvenance: top.fieldProvenance,
+            fieldRerollCounters: top.fieldRerollCounters,
+            invalidatedFields: top.invalidatedFields,
+            undoStack: rest,
+          }),
+        }));
+        return top;
+      },
+      appendBulkheadDriftLog: (entry) => {
+        set((state) => {
+          const nextEntry: BulkheadDriftTelemetryEntry = {
+            ...entry,
+            id: entry.id || `drift_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          };
+          return {
+            sinoLockDriftLog: [nextEntry, ...(state.sinoLockDriftLog || [])].slice(0, 60),
+          };
+        });
+      },
+      clearBulkheadDriftLog: () => {
+        set({ sinoLockDriftLog: [] });
       },
       pushRollbackSlot: (slot) => {
         recordSetStateCall('generatorStore');
@@ -846,6 +1702,8 @@ export const useGeneratorStore = create<GeneratorState>()(
             },
             options: freshOptions,
             rngOptions: freshRng,
+            foundationRandomizer: mergeFoundationRandomizerConfig(),
+            allostaticConfig: { ...DEFAULT_ALLOSTATIC_CONFIG },
             traitGateManifest: computeTraitGateManifest(freshOptions, freshRng),
           };
           if (JSON.stringify({ ...state, ...newState }).length > 1500000) {
@@ -933,43 +1791,8 @@ export const useGeneratorStore = create<GeneratorState>()(
           },
         };
       }),
-      merge: (persistedState: any, currentState: GeneratorState): GeneratorState => {
-        if (!persistedState || typeof persistedState !== 'object') {
-          return currentState;
-        }
-        const mergedOptions: GeneratorOptions = {
-          ...INITIAL_OPTIONS,
-          ...(persistedState.options || {}),
-          selectedSystemIds:
-            persistedState.options?.selectedSystemIds || getDefaultSystemIds(),
-          systemConfigs:
-            persistedState.options?.systemConfigs || getDefaultSystemConfigs(),
-        };
-        const mergedRngOptions: RngOptions = {
-          ...INITIAL_RNG_OPTIONS,
-          ...(persistedState.rngOptions || {}),
-          traitGating: {
-            ...INITIAL_RNG_OPTIONS.traitGating!,
-            ...(persistedState.rngOptions?.traitGating || {}),
-          },
-        };
-        const mergedApiStats = {
-          lastLatency: persistedState.apiStats?.lastLatency ?? 0,
-          totalTokens: persistedState.apiStats?.totalTokens ?? 0,
-          totalRequests: persistedState.apiStats?.totalRequests ?? 0,
-          latencyHistory: Array.isArray(persistedState.apiStats?.latencyHistory)
-            ? persistedState.apiStats.latencyHistory.slice(-24)
-            : [],
-        };
-        return {
-          ...currentState,
-          ...persistedState,
-          options: mergedOptions,
-          rngOptions: mergedRngOptions,
-          apiStats: mergedApiStats,
-          traitGateManifest: computeTraitGateManifest(mergedOptions, mergedRngOptions),
-        };
-      },
+      merge: (persistedState: any, currentState: GeneratorState): GeneratorState =>
+        migratePersistedGeneratorState(persistedState, currentState),
     }
   )
 );

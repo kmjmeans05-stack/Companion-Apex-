@@ -152,18 +152,19 @@ export const SyncPipelineMatrix = {
             await idbSet('apex_profile', merged);
             await idbSet('apex_last_saved', Date.now());
 
-            // If Firebase is available and authenticated, push to remote
+            // Only push to remote Firestore if Opt-In Firebase Cloud Sync is enabled
             try {
-              const { auth, db } = await import('../firebase');
-              if (auth.currentUser && db) {
-                const { doc, setDoc } = await import('firebase/firestore');
-                const targetDocRef = doc(db, mutation.path);
-                await setDoc(targetDocRef, merged, { merge: true });
-                SyncPipelineMatrix.logState('Remote Sync Replay Success', {
-                  mutationId: mutation.id,
-                  path: mutation.path,
-                  timestamp: mutation.timestamp
-                });
+              const { useGeneratorStore } = await import('../store/generatorStore');
+              if (useGeneratorStore.getState().options.enableFirebaseSync) {
+                const { auth, writeUserVaultDocument } = await import('../firebase');
+                if (auth.currentUser) {
+                  await writeUserVaultDocument('profile', 'profile', merged);
+                  SyncPipelineMatrix.logState('Remote Sync Replay Success', {
+                    mutationId: mutation.id,
+                    path: mutation.path,
+                    timestamp: mutation.timestamp
+                  });
+                }
               }
             } catch (fbErr: any) {
               console.warn('[SyncPipelineMatrix] Remote re-sync postponed (will retry):', fbErr?.message);
@@ -267,16 +268,14 @@ export const SyncPipelineMatrix = {
     }
 
     try {
-      const { auth, db } = await import('../firebase');
-      if (auth.currentUser && db) {
-        const { doc, getDoc } = await import('firebase/firestore');
-        const docRef = doc(db, 'users', auth.currentUser.uid, 'data', 'profile');
-        const docSnap = await Promise.race([
-          getDoc(docRef),
-          new Promise<any>((_, reject) => setTimeout(() => reject(new Error('getDoc timeout')), 2500))
-        ]);
-        if (docSnap.exists()) {
-          remoteProfile = docSnap.data();
+      const { useGeneratorStore } = await import('../store/generatorStore');
+      if (useGeneratorStore.getState().options.enableFirebaseSync) {
+        const { auth, readUserVaultDocument } = await import('../firebase');
+        if (auth.currentUser) {
+          remoteProfile = await Promise.race([
+            readUserVaultDocument('profile'),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500))
+          ]);
         }
       }
     } catch (e) {
@@ -324,11 +323,12 @@ export const SyncPipelineMatrix = {
     SyncPipelineMatrix.logState('Manual Conflict Resolution', 'Executing FORCE LOCAL override...');
 
     try {
-      const { auth, db } = await import('../firebase');
-      if (auth.currentUser && db) {
-        const { doc, setDoc } = await import('firebase/firestore');
-        const docRef = doc(db, 'users', auth.currentUser.uid, 'data', 'profile');
-        await setDoc(docRef, localProfile, { merge: false });
+      const { useGeneratorStore } = await import('../store/generatorStore');
+      if (useGeneratorStore.getState().options.enableFirebaseSync) {
+        const { auth, writeUserVaultDocument } = await import('../firebase');
+        if (auth.currentUser) {
+          await writeUserVaultDocument('profile', 'profile', localProfile);
+        }
       }
 
       await idbSet('apex_last_saved', Date.now());
@@ -364,23 +364,21 @@ export const SyncPipelineMatrix = {
   forceRemoteResolution: async (): Promise<{ success: boolean; profile: any }> => {
     SyncPipelineMatrix.logState('Manual Conflict Resolution', 'Executing FORCE REMOTE override...');
     try {
-      const { auth, db } = await import('../firebase');
+      const { useGeneratorStore } = await import('../store/generatorStore');
       let remoteProfile: any = null;
 
-      if (auth.currentUser && db) {
-        const { doc, getDoc } = await import('firebase/firestore');
-        const docRef = doc(db, 'users', auth.currentUser.uid, 'data', 'profile');
-        const docSnap = await Promise.race([
-          getDoc(docRef),
-          new Promise<any>((_, reject) => setTimeout(() => reject(new Error('getDoc timeout')), 2500))
-        ]);
-        if (docSnap.exists()) {
-          remoteProfile = docSnap.data();
+      if (useGeneratorStore.getState().options.enableFirebaseSync) {
+        const { auth, readUserVaultDocument } = await import('../firebase');
+        if (auth.currentUser) {
+          remoteProfile = await Promise.race([
+            readUserVaultDocument('profile'),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500))
+          ]);
         }
       }
 
       if (!remoteProfile) {
-        throw new Error('No remote profile found in Firestore to restore.');
+        throw new Error('No remote profile found in opt-in Firestore vault to restore.');
       }
 
       await idbSet('apex_profile', remoteProfile);
@@ -418,11 +416,12 @@ export const SyncPipelineMatrix = {
     await idbSet('apex_last_saved', Date.now());
 
     try {
-      const { auth, db } = await import('../firebase');
-      if (auth.currentUser && db) {
-        const { doc, setDoc } = await import('firebase/firestore');
-        const docRef = doc(db, 'users', auth.currentUser.uid, 'data', 'profile');
-        await setDoc(docRef, mergedState);
+      const { useGeneratorStore } = await import('../store/generatorStore');
+      if (useGeneratorStore.getState().options.enableFirebaseSync) {
+        const { auth, writeUserVaultDocument } = await import('../firebase');
+        if (auth.currentUser) {
+          await writeUserVaultDocument('profile', 'profile', mergedState);
+        }
       }
 
       if (typeof window !== 'undefined') {

@@ -109,7 +109,15 @@ export class PreCommitInvariantService {
     sinoLock: SinoLockPrimitive;
     entropyNorm: number;
   } {
-    const storeOptions = useGeneratorStore.getState()?.options;
+    const storeState = useGeneratorStore.getState();
+    const storeOptions = storeState?.options;
+    const gating = storeState?.rngOptions?.traitGating;
+    const thermoCfg = gating?.thermodynamics;
+    const useThermoOverrides =
+      gating?.enabled !== false && gating?.modules?.enableThermodynamicRecovery !== false;
+    const useSigmoidOverrides =
+      gating?.enabled !== false && gating?.modules?.enableSigmoidCalibration !== false;
+
     const trustPct = storeOptions?.trust ?? 50;
     const fallbackEntropyPct = storeOptions?.entropy ?? 60;
     const engineMode = storeOptions?.engineMode ?? 'v20_4';
@@ -143,25 +151,30 @@ export class PreCommitInvariantService {
     }
 
     const valence = 1.0;
-    const avoidance = 0.2;
-    const dynamicFriction = 0.15;
+    const avoidance = useThermoOverrides ? (thermoCfg?.avoidanceBaseline ?? 0.2) : 0.2;
+    const dynamicFriction = useThermoOverrides ? (thermoCfg?.dynamicFrictionBaseline ?? 0.15) : 0.15;
+    const sigmoidSlope = useSigmoidOverrides ? (gating?.sigmoidSlopeOverride ?? 8.0) : 8.0;
+    const sigmoidMidpoint = useSigmoidOverrides ? (gating?.sigmoidMidpoint ?? 0.5) : 0.5;
+    const decayLambda = useThermoOverrides ? (thermoCfg?.recoveryDecayLambda ?? 0.035) : 0.035;
+    const heartCutoff = useThermoOverrides ? (thermoCfg?.heartFlowStabilityCutoff ?? 0.75) : 0.75;
+    const gutCutoff = useThermoOverrides ? (thermoCfg?.gutLockStabilityCutoff ?? 0.35) : 0.35;
 
     const sRaw = Number(
       ((trustNorm * valence) / (Math.pow(entropyNorm, 2) + avoidance + dynamicFriction)).toFixed(4)
     );
-    const sSmooth = Number((1 / (1 + Math.exp(-8.0 * (sRaw - 0.5)))).toFixed(4));
+    const sSmooth = Number((1 / (1 + Math.exp(-sigmoidSlope * (sRaw - sigmoidMidpoint)))).toFixed(4));
     const sMod =
       entropyNorm > 0.65
-        ? Number((sSmooth * Math.exp(-0.035 * Math.max(1, stepIndex))).toFixed(4))
+        ? Number((sSmooth * Math.exp(-decayLambda * Math.max(1, stepIndex))).toFixed(4))
         : sSmooth;
 
     let triadNode: TriadNode = 'HEAD';
     let sinoLock: SinoLockPrimitive = '守/Shou (Guard)';
 
-    if (sSmooth > 0.75) {
+    if (sSmooth > heartCutoff) {
       triadNode = 'HEART';
       sinoLock = '融/Róng (Fuse)';
-    } else if (sSmooth < 0.35) {
+    } else if (sSmooth < gutCutoff) {
       triadNode = 'GUT';
       sinoLock = '裂/Liè (Fracture)';
     }

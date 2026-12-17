@@ -1,30 +1,161 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Pillar 1: Global Default-Deny Safety Net
     match /{document=**} {
       allow read, write: if false;
     }
 
+    // Hardened Global Primitives
     function isSignedIn() {
       return request.auth != null;
     }
-    
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
-    
+
     function isValidId(id) {
-      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Synchronized Blueprint Validation Helper for UserVaultDocument
+    function isValidUserVaultDoc(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'docType',
+          'name',
+          'canonicalHash',
+          'schemaVersion',
+          'content',
+          'entropy',
+          'trust',
+          'stress',
+          'versionNum',
+          'payloadMap',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'docType',
+          'name',
+          'canonicalHash',
+          'schemaVersion',
+          'content',
+          'entropy',
+          'trust',
+          'stress',
+          'versionNum',
+          'payloadMap',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.docType is string
+        && data.docType.size() <= 64
+        && (
+          data.docType == 'profile'
+          || data.docType == 'workspace_memory'
+          || data.docType == 'entropy_archive'
+          || data.docType == 'snapshot_manifest'
+        )
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 200
+        && data.canonicalHash is string
+        && data.canonicalHash.size() >= 1
+        && data.canonicalHash.size() <= 128
+        && data.schemaVersion is string
+        && data.schemaVersion.size() >= 1
+        && data.schemaVersion.size() <= 32
+        && data.content is string
+        && data.content.size() <= 50000
+        && data.entropy is number
+        && data.entropy >= 0
+        && data.entropy <= 100
+        && data.trust is number
+        && data.trust >= 0
+        && data.trust <= 100
+        && data.stress is number
+        && data.stress >= 0
+        && data.stress <= 100
+        && data.versionNum is number
+        && data.versionNum >= 0
+        && data.versionNum <= 1000000
+        && data.payloadMap is map
+        && data.payloadMap.keys().size() <= 25
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     match /users/{userId} {
-      allow read: if isOwner(userId);
-      
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list, write: if false;
+
       match /data/{docId} {
-        allow read: if isOwner(userId) && isValidId(docId);
-        allow create: if isOwner(userId) && isValidId(docId);
-        allow update: if isOwner(userId) && isValidId(docId);
-        allow delete: if isOwner(userId) && isValidId(docId);
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(docId);
+
+        // Pillar 8: Secure List Queries explicitly checking resource.data.ownerId
+        allow list: if isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(docId)
+          && isValidUserVaultDoc(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        // Action-Based Update wrapped strictly in validation helper + immutable guards
+        allow update: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(docId)
+          && isValidUserVaultDoc(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'docType',
+              'name',
+              'canonicalHash',
+              'schemaVersion',
+              'content',
+              'entropy',
+              'trust',
+              'stress',
+              'versionNum',
+              'payloadMap',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(docId);
       }
     }
   }

@@ -5,12 +5,12 @@ import { generateTraits, addTraitWithPrerequisites } from '../services/traitGene
 import { TraitValidator } from '../services/traitValidator';
 import { TRAIT_POOL } from '../data/traits';
 import { Dices, Loader2, Sparkles, Activity, AlertCircle, Upload, Save, ChevronDown, User, Brain, Settings, Sliders, Network, Eye, X, Shield, RefreshCw, Layout, BookOpen, History, Lock, Unlock, Search, Trophy, Zap, Star, Target, Wand2, Flame, Ghost, Terminal, CheckCircle2, ExternalLink, Radio, Cpu, Layers } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { Tooltip, ParameterHelpTooltip } from './Tooltip';
 import { GeneratedTraitsDisplay } from './GeneratedTraitsDisplay';
 import { TraitGraph } from './TraitGraph';
 import { DiagnosticConsole } from './DiagnosticConsole';
-import { useGeneratorStore, getXpToNextLevel } from '../store/generatorStore';
+import { useGeneratorStore } from '../store/generatorStore';
 import { get, set } from 'idb-keyval';
 import { encodeState, decodeState } from '../utils/compression';
 import { encodeJsonToBase64 } from '../utils/encoding';
@@ -35,6 +35,45 @@ import { useDeterministicUI } from '../contexts/DeterministicUIContext';
 import { migrateToApexHive204 } from '../services/schemaMigration';
 import { resolveUniversalBaseTemplate, UniversalTemplateResult } from '../utils/universalRuleRng';
 import { sanitizeExportFilename, triggerTextDownload } from '../utils/fileDownloader';
+import { AirGappedSkeletonForgePanel } from './AirGappedSkeletonForgePanel';
+import { CustomTraitGatingPanel } from './CustomTraitGatingPanel';
+import { FoundationRandomizerDeck } from './FoundationRandomizerDeck';
+import { SinoLockTelemetryCard } from './SinoLockTelemetryCard';
+import { onEntropyRecalcTrigger } from '../utils/telemetryBus';
+import {
+  autoRepairValidationBlockers,
+  getValidationFieldLabel,
+  validateGeneratorProfileState,
+  validateRngOptionsState,
+} from '../utils/profileValidation';
+import {
+  mergeFoundationRandomizerConfig,
+  type FoundationRandomizerConfig,
+} from '../store/generatorStore';
+import {
+  FOUNDATION_SECTION_FIELDS,
+  initializeCompanionFoundation,
+  rerollSingleFoundationField,
+  type FoundationRandomizerAction,
+} from '../utils/randomProfile';
+import {
+  formatMbtiWithFunctions,
+  getTriadOrderLabel,
+} from '../data/archetypePsychologyLibrary';
+import {
+  resolvePsychologicalCoherence,
+  type CoherenceResolutionReport,
+  type FieldProvenanceState,
+} from '../services/psychologicalCoherenceResolver';
+import {
+  compileBehavioralCausalityMap,
+  type BehavioralCausalityMap,
+} from '../services/behavioralCausalityCompiler';
+import {
+  createImmutableGenerationSnapshot,
+  GenerationCommitGuard,
+} from '../services/generationSnapshotController';
+import { FOUNDATION_GENERATOR_VERSION } from '../utils/deterministicFieldRng';
 
 import { deriveTemperatureFromRNG, generateSeedFromString, mulberry32, sfc32, xoshiro128, pcg32 } from '../utils/rng';
 
@@ -124,9 +163,20 @@ interface GeneratorProps {
   setActiveTab: (tab: string) => void;
   traits: any;
   setTraits: (traits: any) => void;
+  isWorkspaceExpanded?: boolean;
+  onToggleWorkspaceExpanded?: () => void;
 }
 
-export function Generator({ profile, setProfile, setActiveTab, traits, setTraits }: GeneratorProps) {
+export function Generator({
+  profile,
+  setProfile,
+  setActiveTab,
+  traits,
+  setTraits,
+  isWorkspaceExpanded = false,
+  onToggleWorkspaceExpanded,
+}: GeneratorProps) {
+  const prefersReducedMotion = useReducedMotion();
   const [isRandomizing, setIsRandomizing] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -211,19 +261,56 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
     setOptions,
     rngOptions,
     setRngOptions,
+    foundationRandomizer,
+    allostaticConfig,
+    updateFoundationRandomizer,
+    updateAllostaticConfig,
+    toggleLockedField,
+    markFieldEdited,
+    setFieldProvenanceBatch,
+    setInvalidatedFields,
+    pushFoundationUndo,
+    popFoundationUndo,
     traitGateManifest,
-    xp,
-    level,
-    isProgressionCollapsed,
-    setProgressionCollapsed,
-    resetDailyQuests,
     recordEngineMilestone,
-    achievements,
-    dailyQuests,
-    addXp,
-    completeQuest,
     addGenerationToHistory,
   } = useGeneratorStore();
+  const foundationConfig = useMemo(
+    () => mergeFoundationRandomizerConfig(foundationRandomizer),
+    [foundationRandomizer]
+  );
+  const workspaceMode = foundationConfig.workspaceMode;
+  const generationGuardRef = useRef<GenerationCommitGuard>(new GenerationCommitGuard());
+  const [lastRandomizeSummary, setLastRandomizeSummary] = useState<{
+    actionLabel: string;
+    randomizedCount: number;
+    preservedCount: number;
+    seedUsed: string;
+    coherenceScore?: number;
+  } | null>(null);
+  const [coherenceReport, setCoherenceReport] = useState<CoherenceResolutionReport | null>(null);
+
+  const liveCausalityMap: BehavioralCausalityMap = useMemo(
+    () =>
+      traits?.behavioralCausalityMap ||
+      compileBehavioralCausalityMap({
+        traits: traits || {},
+        entropy: Number(options?.entropy ?? 40),
+        trust: Number(options?.trust ?? 30),
+      }),
+    [traits, options?.entropy, options?.trust]
+  );
+
+  const FOUNDATION_MUTABLE_KEY_SET = useMemo(
+    () =>
+      new Set<string>([
+        ...FOUNDATION_SECTION_FIELDS.identity,
+        ...FOUNDATION_SECTION_FIELDS.psychology,
+        ...FOUNDATION_SECTION_FIELDS.drivers,
+      ]),
+    []
+  );
+
   const { manualSerializationRequired } = useDeterministicUI();
   const [pendingIsolatedProfile, setPendingIsolatedProfile] = useState<any | null>(null);
   const [rulePreviewOutput, setRulePreviewOutput] = useState<UniversalTemplateResult | null>(null);
@@ -264,14 +351,12 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
           )
         });
         if (newTrait.modifier > 0) {
-           addXp(30);
-           setStatus(`Integrated familiar trait! Synergy boosted by ${newTrait.modifier}. +30 XP`);
+           setStatus(`Integrated familiar trait! Synergy boosted by ${newTrait.modifier}.`);
         } else {
            setStatus(`Integrated familiar trait, but caused fatigue. Weight changed by ${newTrait.modifier}.`);
         }
       } else {
-        addXp(5);
-        setStatus(`Trait already exists. No modifiers applied. +5 XP`);
+        setStatus(`Trait already exists. No modifiers applied.`);
       }
     } else {
       const result = addTraitWithPrerequisites(newTrait.id, traits.generatedTraits || []);
@@ -282,9 +367,7 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
           ...traits,
           generatedTraits: result.traits
         });
-        addXp(15);
-        completeQuest('trait_hunt');
-        setStatus(`Successfully integrated new trait: ${newTrait.name}! +15 XP`);
+        setStatus(`Successfully integrated new trait: ${newTrait.name}!`);
       }
     }
     setPendingRouletteTrait(null);
@@ -427,16 +510,11 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
           currentTraits = currentTraits.map((t: any) => 
             t.id === newTrait.id ? { ...t, weight: (t.weight || 50) + newTrait.modifier } : t
           );
-          if (newTrait.modifier > 0) addXp(30);
-        } else {
-          addXp(5);
         }
       } else {
         const result = addTraitWithPrerequisites(newTrait.id, currentTraits);
         if (!result.error) {
           currentTraits = result.traits;
-          addXp(15);
-          completeQuest('trait_hunt');
         }
       }
       setTraits({ ...traits, generatedTraits: currentTraits });
@@ -504,16 +582,11 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
           currentTraits = currentTraits.map((t: any) => 
             t.id === newTrait.id ? { ...t, weight: (t.weight || 50) + newTrait.modifier } : t
           );
-          if (newTrait.modifier > 0) addXp(30);
-        } else {
-          addXp(5);
         }
       } else {
         const result = addTraitWithPrerequisites(newTrait.id, currentTraits);
         if (!result.error) {
           currentTraits = result.traits;
-          addXp(15);
-          completeQuest('trait_hunt');
         }
       }
       setTraits({ ...traits, generatedTraits: currentTraits });
@@ -682,160 +755,46 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
   };
 
   const validateRngOptions = () => {
-    const errors: Record<string, string> = {};
-    let isValid = true;
-
-    if (rngOptions.algorithm) {
-      if (!(SUPPORTED_PRNG_ALGORITHMS as readonly string[]).includes(rngOptions.algorithm)) {
-        errors.algorithm = 'Invalid algorithm selected';
-        isValid = false;
-      }
-    }
-
-    if (rngOptions.minAge !== undefined && rngOptions.maxAge !== undefined) {
-      if (rngOptions.minAge < 1) {
-        errors.minAge = 'Min age must be at least 1';
-        isValid = false;
-      }
-      if (rngOptions.maxAge > 120) {
-        errors.maxAge = 'Max age must be at most 120';
-        isValid = false;
-      }
-      if (rngOptions.minAge > rngOptions.maxAge) {
-        errors.minAge = 'Min age cannot be greater than max age';
-        errors.maxAge = 'Max age cannot be less than min age';
-        isValid = false;
-      }
-    }
-
-    if (rngOptions.minTraits !== undefined && rngOptions.maxTraits !== undefined) {
-      if (rngOptions.minTraits < 1) {
-        errors.minTraits = 'Min traits must be at least 1';
-        isValid = false;
-      }
-      if (rngOptions.maxTraits > 20) {
-        errors.maxTraits = 'Max traits must be at most 20';
-        isValid = false;
-      }
-      if (rngOptions.minTraits > rngOptions.maxTraits) {
-        errors.minTraits = 'Min traits cannot be greater than max traits';
-        errors.maxTraits = 'Max traits cannot be less than min traits';
-        isValid = false;
-      }
-    }
-
-    if (rngOptions.customWeightings) {
-      try {
-        JSON.parse(rngOptions.customWeightings);
-      } catch (e) {
-        errors.customWeightings = 'Must be valid JSON';
-        isValid = false;
-      }
-    }
-
-    if (rngOptions.conditionalLogic) {
-      const condCheck = SyntaxValidator.validatePromptStructure(rngOptions.conditionalLogic, 'conditional', 6000);
-      if (!condCheck.isValid) {
-        errors.conditionalLogic = condCheck.errors[0] || 'Invalid format. Use: IF [condition] THEN [action]*[value]';
-        isValid = false;
-      }
-    }
-
-    return { isValid, errors };
+    return validateRngOptionsState(rngOptions);
   };
 
   const validateTraits = () => {
-    const errors: Record<string, string> = {};
-    let isValid = true;
+    const result = validateGeneratorProfileState({ traits, options, rngOptions });
+    setValidationErrors(result.errors);
+    return result;
+  };
 
-    // Check required fields
-    Object.entries(traits).forEach(([key, value]) => {
-      if (key !== 'generatedTraits' && (!value || (typeof value === 'string' && value.trim() === ''))) {
-        errors[key] = 'Required';
-        isValid = false;
-      }
+  const handleAutoFixValidation = () => {
+    const repaired = autoRepairValidationBlockers({ traits, options, rngOptions });
+    setTraits(repaired.traits);
+    setOptions(repaired.options);
+    setRngOptions(repaired.rngOptions);
+    const recheck = validateGeneratorProfileState({
+      traits: repaired.traits,
+      options: repaired.options,
+      rngOptions: repaired.rngOptions,
     });
+    setValidationErrors(recheck.errors);
+    if (recheck.isValid) {
+      setStatus(
+        repaired.repairedFields.length > 0
+          ? `Auto-fixed validation blockers (${repaired.repairedFields.join(', ')}). Ready to generate.`
+          : 'All validation checks passed. Ready to generate.'
+      );
+    } else {
+      const remaining = Object.entries(recheck.errors).filter(([, v]) => Boolean(v));
+      setStatus(`Auto-fix resolved most items, but ${remaining.length} error(s) still require manual review.`);
+    }
+  };
 
-    if (options.entropy < 0 || options.entropy > 100) {
-      errors.entropy = 'Must be between 0 and 100';
-      isValid = false;
-    }
-    if (options.trust < 0 || options.trust > 100) {
-      errors.trust = 'Must be between 0 and 100';
-      isValid = false;
-    }
-    if (options.intensity < 1 || options.intensity > 10) {
-      errors.intensity = 'Must be between 1 and 10';
-      isValid = false;
-    }
-
-    // Validate Age
-    if (traits.age) {
-      const ageNum = Number(traits.age);
-      if (isNaN(ageNum) || ageNum < 18 || ageNum > 120 || !Number.isInteger(ageNum)) {
-        errors.age = 'Must be a valid number (18-120)';
-        isValid = false;
+  const jumpToValidationField = (fieldKey: string) => {
+    const el = document.querySelector(`[name="${fieldKey}"]`) as HTMLElement | null;
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (typeof (el as HTMLInputElement).focus === 'function') {
+        (el as HTMLInputElement).focus();
       }
     }
-
-    // Validate MBTI
-    if (traits.mbti) {
-      if (!/^[IE][SN][TF][JP]$/i.test(traits.mbti.trim())) {
-        errors.mbti = 'Must be a valid MBTI type (e.g., INTJ, ESFP)';
-        isValid = false;
-      }
-    }
-
-    // Validate Enneagram Tritype
-    if (traits.enneagram) {
-      if (!/^[1-9]w[1-9]-[1-9]w[1-9]-[1-9]w[1-9]$/i.test(traits.enneagram.trim())) {
-        errors.enneagram = 'Must be a valid Tritype (e.g., 4w5-8w7-2w1)';
-        isValid = false;
-      }
-    }
-
-    // Validate Instinct
-    if (traits.instinct) {
-      if (!/^(sx|sp|so)\/(sx|sp|so)$/i.test(traits.instinct.trim())) {
-        errors.instinct = 'Must be a valid instinct stacking (e.g., sx/sp, so/sx)';
-        isValid = false;
-      }
-    }
-
-    // Validate Hyper-Specific Emojis
-    if (traits.hyper_specific_emojis) {
-      const emojiRegex = /[\p{Emoji_Presentation}\p{Extended_Pictographic}]/gu;
-      const match = traits.hyper_specific_emojis.match(emojiRegex);
-      if (!match || match.length < 3) {
-        errors.hyper_specific_emojis = 'Must contain at least 3 emojis';
-        isValid = false;
-      }
-    }
-
-    // Validate Generated Traits (Prerequisites, Mutually Exclusive, and Static Exclusions)
-    if (traits.generatedTraits && Array.isArray(traits.generatedTraits)) {
-      const validationResult = TraitValidator.validate(traits.generatedTraits, TRAIT_POOL);
-      if (!validationResult.isValid && validationResult.errors) {
-        validationResult.errors.forEach((err, idx) => {
-          const errorId = (validationResult.errorIds && validationResult.errorIds[idx]) || 'traits_validation';
-          errors[errorId] = err;
-        });
-        isValid = false;
-      }
-    }
-
-    if (options.customRules && options.customRules.trim().length > 0) {
-      const rulesAudit = SyntaxValidator.validatePromptStructure(options.customRules, 'rules', 8000);
-      if (!rulesAudit.isValid) {
-        errors.customRules = rulesAudit.errors[0];
-        isValid = false;
-      }
-    }
-
-    const rngValidation = validateRngOptions();
-    
-    setValidationErrors({ ...errors, ...rngValidation.errors });
-    return isValid && rngValidation.isValid;
   };
 
   const handleRandomize = async (overrides?: { options?: any, rngOptions?: any }) => {
@@ -881,6 +840,8 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
         somaticDriftTolerance: currentRngOptions.traitGating?.somaticDriftTolerance ?? 0.2,
         enableRareAnomalyPenalty: currentRngOptions.enableRareAnomalyPenalty ?? true,
         sigmoidKValue: currentRngOptions.sigmoidKValue ?? 5.0,
+        baselineVersion: currentRngOptions.baselineVersion,
+        traitGating: currentRngOptions.traitGating,
         traitGateManifest
       });
       const generatedTraits = [...lockedTraitObjects, ...generatedTraitsObj.traits.filter((t: any) => !lockedTraits.has(t.id))];
@@ -921,47 +882,56 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
     }
   };
 
-  const handleRandomizeAll = async (overrides?: { options?: any, rngOptions?: any }) => {
-    setIsRandomizing(true);
-    setStatus('Randomizing full profile (Surprise Me)...');
-    setValidationErrors({});
-    
-    try {
-      const currentOptions = overrides?.options || options;
-      let currentRngOptions = overrides?.rngOptions || rngOptions;
+  const runFoundationAction = (
+    action: FoundationRandomizerAction,
+    opts?: { rollTraits?: boolean; customOptions?: any; customRngOptions?: any }
+  ) => {
+    const currentOptions = opts?.customOptions || options;
+    let currentRngOptions = opts?.customRngOptions || rngOptions;
 
-      if (!currentOptions || !currentRngOptions) {
-        throw new Error('State initialization failed: Options or RNG Options are undefined.');
-      }
+    if (!keepSeed && action === 'reset_all' && !opts?.customRngOptions) {
+      const newSeed = Math.random().toString(36).substring(2, 10).toUpperCase();
+      currentRngOptions = { ...currentRngOptions, seed: newSeed };
+      setRngOptions(currentRngOptions);
+    }
 
-      // If not keeping seed, generate a new one
-      if (!keepSeed && !overrides?.rngOptions) {
-        const newSeed = Math.random().toString(36).substring(7).toUpperCase();
-        setRngOptions({ ...rngOptions, seed: newSeed });
-        currentRngOptions = { ...rngOptions, seed: newSeed };
-      }
+    const actionLabels: Record<FoundationRandomizerAction, string> = {
+      fill_missing: 'Fill Missing',
+      reroll_generated: 'Reroll Generated',
+      reset_all: 'Reset Unlocked',
+    };
 
-      let randomTraits;
-      if (currentOptions.isLocalMode) {
-        setStatus('Generating local offline traits...');
-        const baseRandom = await import('../utils/randomProfile').then(m => m.getRandomFemaleProfile(currentOptions, currentRngOptions.seed));
-        await new Promise(resolve => setTimeout(resolve, 300)); // artificial UI delay
-        randomTraits = { ...baseRandom };
-      } else {
-        randomTraits = await generateRandomTraits(null, currentOptions, currentRngOptions);
-      }
-      
-      const archetypes = [randomTraits.archetype1, randomTraits.archetype2, randomTraits.archetype3, randomTraits.mbti].filter(Boolean);
-      
+    pushFoundationUndo({
+      label: actionLabels[action],
+      traits: { ...(traits || {}) },
+      fieldProvenance: { ...foundationConfig.fieldProvenance },
+      fieldRerollCounters: { ...foundationConfig.fieldRerollCounters },
+      invalidatedFields: [...foundationConfig.invalidatedFields],
+    });
+
+    const initResult = initializeCompanionFoundation({
+      existingTraits: traits || {},
+      options: currentOptions,
+      rngOptions: currentRngOptions,
+      foundationConfig,
+      action,
+    });
+
+    let nextTraits: any = { ...initResult.traits };
+
+    if (opts?.rollTraits) {
+      const archetypes = [nextTraits.archetype1, nextTraits.archetype2, nextTraits.archetype3, nextTraits.mbti].filter(Boolean);
       const lockedTraitObjects = (traits?.generatedTraits || []).filter((t: any) => lockedTraits.has(t.id));
-
       const generatedTraitsObj = generateTraits({
-        seedStr: currentRngOptions.seed || '',
+        seedStr: initResult.seedUsed,
         minTraits: currentRngOptions.minTraits || 5,
         maxTraits: currentRngOptions.maxTraits || 12,
         archetypes,
-        mbti: randomTraits.mbti,
-        alignment: randomTraits.alignment,
+        tritype: nextTraits.enneagram,
+        mbti: nextTraits.mbti,
+        hexaco: nextTraits.hexaco,
+        alignment: nextTraits.alignment,
+        instinctStack: nextTraits.instinct,
         conditionalLogic: currentRngOptions.conditionalLogic,
         customWeightings: currentRngOptions.customWeightings,
         entropy: currentOptions.entropy,
@@ -973,55 +943,191 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
         sValue: currentRngOptions.sValue ?? 0.85,
         enableRareAnomalyPenalty: currentRngOptions.enableRareAnomalyPenalty ?? true,
         sigmoidKValue: currentRngOptions.sigmoidKValue ?? 5.0,
-        traitGateManifest
+        baselineVersion: currentRngOptions.baselineVersion,
+        traitGating: currentRngOptions.traitGating,
+        traitGateManifest,
       });
-      const generatedTraits = [...lockedTraitObjects, ...generatedTraitsObj.traits.filter((t: any) => !lockedTraits.has(t.id))];
-      
-      // Deduplicate traits to prevent duplicate key errors
-      randomTraits.generatedTraits = Array.from(new Map((generatedTraits || []).map(t => [t.id, t])).values());
+      const mergedTraits = [
+        ...lockedTraitObjects,
+        ...generatedTraitsObj.traits.filter((t: any) => !lockedTraits.has(t.id)),
+      ];
+      nextTraits.generatedTraits = Array.from(new Map(mergedTraits.map((t: any) => [t.id, t])).values());
 
       const universalEval = resolveUniversalBaseTemplate({
-        seed: currentRngOptions.seed,
+        seed: initResult.seedUsed,
         algorithm: currentRngOptions.algorithm,
         entropy: currentOptions.entropy,
         trust: currentOptions.trust,
         intensity: currentOptions.intensity,
         sValue: currentRngOptions.sValue,
-        mbti: randomTraits.mbti,
-        alignment: randomTraits.alignment,
-        activeTraitIds: randomTraits.generatedTraits.map((t: any) => t.id),
+        mbti: nextTraits.mbti,
+        alignment: nextTraits.alignment,
+        activeTraitIds: nextTraits.generatedTraits.map((t: any) => t.id),
         conditionalLogic: currentRngOptions.conditionalLogic,
         customWeightings: currentRngOptions.customWeightings,
-        name: randomTraits.name,
-        age: randomTraits.age,
-        role: randomTraits.role,
-        location: randomTraits.location,
-        tritype: randomTraits.enneagram,
-        instinct: randomTraits.instinct,
+        name: nextTraits.name,
+        age: nextTraits.age,
+        role: nextTraits.role,
+        location: nextTraits.location,
+        tritype: nextTraits.enneagram,
+        instinct: nextTraits.instinct,
       });
-      if (universalEval.traitDirectives.forcedAlignment) {
-        randomTraits.alignment = universalEval.traitDirectives.forcedAlignment;
+      if (universalEval.traitDirectives.forcedAlignment && foundationConfig.fieldProvenance.alignment !== 'LOCKED') {
+        nextTraits.alignment = universalEval.traitDirectives.forcedAlignment;
       }
       setRulePreviewOutput(universalEval);
-      
-      setTraits(randomTraits);
-      recordEngineMilestone('trait_randomized', {
-        traitCount: Array.isArray(randomTraits?.generatedTraits) ? randomTraits.generatedTraits.length : 0,
+    }
+
+    setFieldProvenanceBatch(initResult.nextProvenance);
+    updateFoundationRandomizer({
+      fieldRerollCounters: initResult.nextRerollCounters,
+      invalidatedFields: initResult.coherenceReport.invalidatedFields,
+    });
+    setCoherenceReport(initResult.coherenceReport);
+    setTraits(nextTraits);
+    setValidationErrors({});
+    setLastRandomizeSummary({
+      actionLabel: actionLabels[action],
+      randomizedCount: initResult.randomizedKeys.length,
+      preservedCount: initResult.preservedKeys.length,
+      seedUsed: initResult.seedUsed,
+      coherenceScore: initResult.coherenceReport.coherenceScore,
+    });
+    setStatus(
+      `${actionLabels[action]} complete: ${initResult.randomizedKeys.length} fields rolled, ${initResult.preservedKeys.length} preserved (Coherence ${initResult.coherenceReport.coherenceScore}%).`
+    );
+    return { nextTraits, initResult };
+  };
+
+  const handleRerollSingleField = (fieldKey: string) => {
+    if (foundationConfig.fieldProvenance[fieldKey] === 'LOCKED') {
+      setStatus(`"${fieldKey}" is locked. Unlock it explicitly before rerolling.`);
+      return;
+    }
+    pushFoundationUndo({
+      label: `Reroll ${fieldKey}`,
+      traits: { ...(traits || {}) },
+      fieldProvenance: { ...foundationConfig.fieldProvenance },
+      fieldRerollCounters: { ...foundationConfig.fieldRerollCounters },
+      invalidatedFields: [...foundationConfig.invalidatedFields],
+    });
+    const res = rerollSingleFoundationField({
+      fieldKey,
+      existingTraits: traits || {},
+      options,
+      rngOptions,
+      foundationConfig,
+    });
+    if (res.blockedByLock) {
+      setStatus(`"${fieldKey}" is locked. Unlock it explicitly before rerolling.`);
+      return;
+    }
+    setFieldProvenanceBatch(res.nextProvenance);
+    updateFoundationRandomizer({
+      fieldRerollCounters: res.nextRerollCounters,
+      invalidatedFields: res.coherenceReport.invalidatedFields,
+    });
+    setCoherenceReport(res.coherenceReport);
+    setTraits(res.traits);
+    setStatus(
+      `Rerolled "${fieldKey}" independently${
+        res.coherenceReport.recalculatedFields.length > 0
+          ? ` · Updated ${res.coherenceReport.recalculatedFields.join(', ')}`
+          : ''
+      }${
+        res.coherenceReport.invalidatedFields.length > 0
+          ? ` · Flagged ${res.coherenceReport.invalidatedFields.join(', ')} for review`
+          : ''
+      }.`
+    );
+  };
+
+  const handleUndoFoundation = () => {
+    const restored = popFoundationUndo();
+    if (!restored) {
+      setStatus('Nothing to undo.');
+      return;
+    }
+    setTraits(restored.traits);
+    setStatus(`Restored state prior to "${restored.label}".`);
+  };
+
+  const handleSyncFlaggedDependents = () => {
+    if (foundationConfig.invalidatedFields.length === 0) return;
+    pushFoundationUndo({
+      label: 'Sync Flagged Dependents',
+      traits: { ...(traits || {}) },
+      fieldProvenance: { ...foundationConfig.fieldProvenance },
+      fieldRerollCounters: { ...foundationConfig.fieldRerollCounters },
+      invalidatedFields: [...foundationConfig.invalidatedFields],
+    });
+    const report = resolvePsychologicalCoherence({
+      traits: traits || {},
+      changedParents: ['mbti', 'enneagram'],
+      fieldProvenance: foundationConfig.fieldProvenance,
+      fieldRerollCounters: foundationConfig.fieldRerollCounters,
+      masterSeed: (rngOptions.seed && rngOptions.seed.trim()) || 'APEX-DEFAULT-SEED',
+      generatorVersion: foundationConfig.genomeVersion || FOUNDATION_GENERATOR_VERSION,
+      entropy: Number(options?.entropy ?? 60),
+      trust: Number(options?.trust ?? 50),
+      alignmentMode: foundationConfig.alignmentMode,
+      archetypePoolMode: foundationConfig.archetypePoolMode,
+      forceSyncEdited: true,
+    });
+    const nextCausality = compileBehavioralCausalityMap({
+      traits: report.traits,
+      entropy: Number(options?.entropy ?? 60),
+      trust: Number(options?.trust ?? 50),
+    });
+    setFieldProvenanceBatch(report.nextProvenance);
+    setInvalidatedFields(report.invalidatedFields);
+    setCoherenceReport(report);
+    setTraits({ ...report.traits, behavioralCausalityMap: nextCausality });
+    setStatus(
+      report.recalculatedFields.length > 0
+        ? `Synced edited dependents (${report.recalculatedFields.join(', ')}). Locked fields remained untouched.`
+        : 'Only locked dependent fields remain flagged; unlock them to resync.'
+    );
+  };
+
+  const handleRandomizeAll = async (overrides?: { options?: any, rngOptions?: any }) => {
+    setIsRandomizing(true);
+    setStatus('Randomizing full companion foundation and traits...');
+    setValidationErrors({});
+    try {
+      const currentOptions = overrides?.options || options;
+      const currentRngOptions = overrides?.rngOptions || rngOptions;
+      if (!currentOptions || !currentRngOptions) {
+        throw new Error('State initialization failed: Options or RNG Options are undefined.');
+      }
+
+      const { nextTraits } = runFoundationAction('reset_all', {
+        rollTraits: true,
+        customOptions: currentOptions,
+        customRngOptions: currentRngOptions,
       });
-      setStatus('Full profile randomized.');
+
+      recordEngineMilestone('trait_randomized', {
+        traitCount: Array.isArray(nextTraits?.generatedTraits) ? nextTraits.generatedTraits.length : 0,
+      });
       setAnalysis(null);
     } catch (error: any) {
       console.error('Full randomization (Surprise Me) failed:', error);
       setStatus(`Surprise Me failed: ${error.message || 'Unknown state initialization error'}`);
-      setTraits(traits || { generatedTraits: [] }); // Fallback recovery
     } finally {
       setIsRandomizing(false);
     }
   };
 
   const handleAnalyze = async () => {
-    if (!validateTraits()) {
-      setStatus('Please fix validation errors before analyzing.');
+    const validation = validateTraits();
+    if (!validation.isValid) {
+      const entries = Object.entries(validation.errors).filter(([, msg]) => Boolean(msg));
+      const preview = entries
+        .slice(0, 2)
+        .map(([k, msg]) => `${getValidationFieldLabel(k)}: ${msg}`)
+        .join(' | ');
+      setStatus(`Fix ${entries.length} validation error${entries.length === 1 ? '' : 's'} before analyzing (${preview}).`);
       return;
     }
 
@@ -1054,13 +1160,93 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
   };
 
   const handleGenerate = async () => {
-    if (!validateTraits()) {
-      setStatus('Please fix validation errors before generating.');
+    // Stage 0: Pre-Assembly Foundation Randomization (fills only UNSET fields, preserves USER_EDITED & LOCKED)
+    let preparedTraits: any = { ...(traits || {}) };
+    let activeCoherence: CoherenceResolutionReport | null = coherenceReport;
+    let activeCausality: BehavioralCausalityMap = liveCausalityMap;
+
+    if (foundationConfig.autoRandomizeUnpickedOnGenerate) {
+      const stage0 = initializeCompanionFoundation({
+        existingTraits: preparedTraits,
+        options,
+        rngOptions,
+        foundationConfig,
+        action: 'fill_missing',
+      });
+      preparedTraits = { ...stage0.traits };
+      activeCoherence = stage0.coherenceReport;
+      activeCausality = stage0.causalityMap;
+      if (stage0.randomizedKeys.length > 0) {
+        setFieldProvenanceBatch(stage0.nextProvenance);
+        updateFoundationRandomizer({
+          fieldRerollCounters: stage0.nextRerollCounters,
+          invalidatedFields: stage0.coherenceReport.invalidatedFields,
+        });
+        setCoherenceReport(stage0.coherenceReport);
+        setLastRandomizeSummary({
+          actionLabel: 'Stage 0 Auto-Fill',
+          randomizedCount: stage0.randomizedKeys.length,
+          preservedCount: stage0.preservedKeys.length,
+          seedUsed: stage0.seedUsed,
+          coherenceScore: stage0.coherenceReport.coherenceScore,
+        });
+        setTraits(preparedTraits);
+      }
+    } else {
+      activeCoherence = resolvePsychologicalCoherence({
+        traits: preparedTraits,
+        changedParents: [],
+        fieldProvenance: foundationConfig.fieldProvenance,
+        fieldRerollCounters: foundationConfig.fieldRerollCounters,
+        masterSeed: (rngOptions.seed && rngOptions.seed.trim()) || 'APEX-DEFAULT-SEED',
+        generatorVersion: foundationConfig.genomeVersion || FOUNDATION_GENERATOR_VERSION,
+        entropy: Number(options?.entropy ?? 60),
+        trust: Number(options?.trust ?? 50),
+        alignmentMode: foundationConfig.alignmentMode,
+        archetypePoolMode: foundationConfig.archetypePoolMode,
+      });
+      activeCausality = compileBehavioralCausalityMap({
+        traits: activeCoherence.traits,
+        entropy: Number(options?.entropy ?? 60),
+        trust: Number(options?.trust ?? 50),
+      });
+      preparedTraits = { ...activeCoherence.traits, behavioralCausalityMap: activeCausality };
+    }
+
+    const validation = validateGeneratorProfileState({
+      traits: preparedTraits,
+      options,
+      rngOptions,
+    });
+    setValidationErrors(validation.errors);
+    if (!validation.isValid) {
+      const entries = Object.entries(validation.errors).filter(([, msg]) => Boolean(msg));
+      const preview = entries
+        .slice(0, 2)
+        .map(([k, msg]) => `${getValidationFieldLabel(k)}: ${msg}`)
+        .join(' | ');
+      setStatus(`Fix ${entries.length} validation error${entries.length === 1 ? '' : 's'} before generating (${preview}).`);
       return;
     }
 
+    // Capture immutable generation snapshot before any asynchronous synthesis starts
+    const snapshot = createImmutableGenerationSnapshot({
+      genomeVersion: foundationConfig.genomeVersion || FOUNDATION_GENERATOR_VERSION,
+      baselineVersion: rngOptions.baselineVersion || 'apex-baseline-v21.0',
+      traits: preparedTraits,
+      options,
+      rngOptions,
+      coherenceReport: activeCoherence,
+      causalityMap: activeCausality,
+    });
+    const generationId = generationGuardRef.current.begin(snapshot);
+
     setIsGenerating(true);
     try {
+      const snapTraits = snapshot.traits as any;
+      const snapOptions = snapshot.options as any;
+      const snapRngOptions = snapshot.rngOptions as any;
+
       // 1. Biological Evolution Turnover: Trigger generation turnover & express latent traits before synthesis
       const evolutionStore = useEvolutionStore.getState();
       evolutionStore.executeSelectedTurnover();
@@ -1068,61 +1254,66 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
 
       // 2. Auto-Template Synthesizer: Dynamically select optimal skeleton based on entropy threshold & Universal Base rules
       const templateResolution = resolveAutoTemplate(
-        options.entropy,
+        snapOptions.entropy,
         customTemplate,
-        selectedTemplateId || options.templateVersion,
+        selectedTemplateId || snapOptions.templateVersion,
         {
-          seed: rngOptions.seed,
-          algorithm: rngOptions.algorithm,
-          entropy: options.entropy,
-          trust: options.trust,
-          intensity: options.intensity,
-          sValue: rngOptions.sValue,
-          mbti: traits.mbti,
-          alignment: traits.alignment,
-          activeTraitIds: (traits.generatedTraits || []).map((t: any) => t.id),
-          conditionalLogic: rngOptions.conditionalLogic,
-          customWeightings: rngOptions.customWeightings,
-          name: traits.name,
-          age: traits.age,
-          role: traits.role,
-          location: traits.location,
-          tritype: traits.enneagram,
-          instinct: traits.instinct,
+          seed: snapRngOptions.seed,
+          algorithm: snapRngOptions.algorithm,
+          entropy: snapOptions.entropy,
+          trust: snapOptions.trust,
+          intensity: snapOptions.intensity,
+          sValue: snapRngOptions.sValue,
+          mbti: snapTraits.mbti,
+          alignment: snapTraits.alignment,
+          activeTraitIds: (snapTraits.generatedTraits || []).map((t: any) => t.id),
+          conditionalLogic: snapRngOptions.conditionalLogic,
+          customWeightings: snapRngOptions.customWeightings,
+          name: snapTraits.name,
+          age: snapTraits.age,
+          role: snapTraits.role,
+          location: snapTraits.location,
+          tritype: snapTraits.enneagram,
+          instinct: snapTraits.instinct,
         }
       );
-      if (templateResolution.universalRuleOutput) {
+      if (templateResolution.universalRuleOutput && generationGuardRef.current.isCurrent(generationId)) {
         setRulePreviewOutput(templateResolution.universalRuleOutput);
       }
       const activeTemplateStructure = templateResolution.structure;
 
-      const modeLabel = options.engineMode === 'v3_0' ? 'V3.0 Allostatic' : options.engineMode === 'hybrid' ? 'Hybrid V20.4+V3.0' : 'V20.4';
+      const modeLabel = snapOptions.engineMode === 'v3_0' ? 'V3.0 Allostatic' : snapOptions.engineMode === 'hybrid' ? 'Hybrid V20.4+V3.0' : 'V20.4';
       let generatedProfile;
-      
-      if (options.isLocalMode) {
+
+      if (snapOptions.isLocalMode) {
         setStatus(`Compiling Apex ${modeLabel} Profile (${templateResolution.reason} - Local RNG/Logic Mode)...`);
-        await new Promise(resolve => setTimeout(resolve, 300)); // small artificial delay for UI
-        generatedProfile = generateProfileLocal(traits, options, rngOptions, traitInteractions, archetypeCohesion);
+        await new Promise(resolve => setTimeout(resolve, 300));
+        generatedProfile = generateProfileLocal(snapTraits, snapOptions, snapRngOptions, traitInteractions, archetypeCohesion);
       } else {
         let tips = "";
-        if (options.useGoogleSearch) {
+        if (snapOptions.useGoogleSearch) {
           setStatus('Fetching latest KinGen community standards (Search Grounding)...');
-          tips = await fetchKingenTips(true, options, traits);
+          tips = await fetchKingenTips(true, snapOptions, snapTraits);
         } else {
           setStatus('Using internal knowledge base for KinGen standards...');
-          tips = await fetchKingenTips(false, options, traits);
+          tips = await fetchKingenTips(false, snapOptions, snapTraits);
         }
-        
-        // Small delay to avoid hitting rate limits on free tier
+
+        if (!generationGuardRef.current.isCurrent(generationId)) return;
         await new Promise(resolve => setTimeout(resolve, 1000));
+        if (!generationGuardRef.current.isCurrent(generationId)) return;
 
         setStatus(`Compiling Apex ${modeLabel} Profile [${templateResolution.reason}]...`);
         const initialSomaticState = { proximity: 5.0, somaticAnchor: 'Neutral Posture', kineticVariance: 0.1 };
-        generatedProfile = await executeAPEXGeneration(traits, tips, options, activeTemplateStructure, rngOptions, traitInteractions, archetypeCohesion, initialSomaticState);
+        generatedProfile = await executeAPEXGeneration(snapTraits, tips, snapOptions, activeTemplateStructure, snapRngOptions, traitInteractions, archetypeCohesion, initialSomaticState);
       }
-      
+
+      if (!generationGuardRef.current.isCurrent(generationId)) {
+        return;
+      }
+
       // Apply Advanced Compression (Base64 Encoding) if enabled
-      if (options.advancedCompression) {
+      if (snapOptions.advancedCompression) {
         setStatus('Applying Advanced Compression (Base64 Encoding)...');
         if (generatedProfile.additionalContext) {
           generatedProfile.additionalContext = `[ENCODED_LOGIC_BLOB]: ${encodeJsonToBase64({ content: generatedProfile.additionalContext })}`;
@@ -1132,43 +1323,45 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
         }
       }
 
-      generatedProfile.engineMode = options.engineMode || 'v20_4';
-      generatedProfile.schemaVersion = options.engineMode === 'v3_0' ? '3.0' : options.engineMode === 'hybrid' ? 'hybrid' : '20.4';
+      generatedProfile.engineMode = snapOptions.engineMode || 'v20_4';
+      generatedProfile.schemaVersion = snapOptions.engineMode === 'v3_0' ? '3.0' : snapOptions.engineMode === 'hybrid' ? 'hybrid' : '20.4';
+      generatedProfile.generationId = generationId;
+      generatedProfile.genomeVersion = snapshot.genomeVersion;
+      generatedProfile.baselineVersion = snapshot.baselineVersion;
 
       // 3. Pre-Export KinGen Linting Hook: Auto-squeeze partitions before rendering to guarantee zero overflow
       setStatus('Executing Pre-Export KinGen Squeezebox Linting Hook...');
-      generatedProfile = squeezeProfile(generatedProfile, options.additionalContextTier);
+      generatedProfile = squeezeProfile(generatedProfile, snapOptions.additionalContextTier);
 
-      // Include generatedTraits in the profile object for the simulator
-      if (traits.generatedTraits) {
-        generatedProfile.generatedTraits = traits.generatedTraits;
+      if (snapTraits.generatedTraits) {
+        generatedProfile.generatedTraits = snapTraits.generatedTraits;
       }
-      
+
       setStatus('Validating Schema Compliance...');
-      // Simulated Game State for testing output structure
       const simInternalState = {
-        entropy: options.entropy,
+        entropy: snapOptions.entropy,
         somaticAnchor: generatedProfile.responseDirective?.substring(0, 10) || 'None',
         kineticVariance: 0.1,
         activeTriad: 'heart'
       };
-      
-      const driftCheck = analyzeSchemaDrift(generatedProfile, simInternalState, options);
+
+      const driftCheck = analyzeSchemaDrift(generatedProfile, simInternalState, snapOptions);
       const hasCriticalDrift = driftCheck.some(d => d.isDrift && d.severity === 'critical');
-      
+
       if (hasCriticalDrift) {
         setStatus('CRITICAL ERROR: Schema Drift Detected in generated output. Halting pipeline. Please adjust parameters or templates and try again.');
-        return; // Halt synthesis pipeline!
+        return;
       }
-      
+
       const logs = [
         `> INITIALIZING ${modeLabel.toUpperCase()} VERIFICATION...`,
-        `> RNG SEED: ${rngOptions.seed || 'Default'}`,
+        `> GENERATION ID: ${generationId}`,
+        `> RNG SEED: ${snapRngOptions.seed || 'Default'} | BASELINE: ${snapshot.baselineVersion}`,
         "> SQUEEZEBOX LINT: PARTITION CEILING COMPLIANT",
         "> VERIFYING SOMATIC ANCHORS...",
         `> ANCHORS LOCATED: ${generatedProfile.responseDirective ? 'TRUE' : 'FALSE'}`,
         "> DECODING TRIAD BALANCE...",
-        `> ENTROPY: ${options.entropy}% | TRUST: ${options.trust}%`,
+        `> ENTROPY: ${snapOptions.entropy}% | TRUST: ${snapOptions.trust}%`,
         "> VALIDATING HYSTERESIS BAND...",
         "> CHECKSUM MATCH: 0x9F4C2A",
         "> ENGINE REQUIREMENTS MET.",
@@ -1178,39 +1371,49 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
       setVerificationLogs([]);
 
       for (let i = 0; i < logs.length; i++) {
-        await new Promise(resolve => setTimeout(resolve, 300));
+        await new Promise(resolve => setTimeout(resolve, 240));
+        if (!generationGuardRef.current.isCurrent(generationId)) {
+          setShowVerificationLog(false);
+          return;
+        }
         setVerificationLogs(prev => [...prev, logs[i]]);
       }
-      
-      await new Promise(resolve => setTimeout(resolve, 800));
+
+      await new Promise(resolve => setTimeout(resolve, 500));
       setShowVerificationLog(false);
 
-      recordEngineMilestone('profile_forged', {
-        entropy: options.entropy,
-        strictness: options.logicBurgerStrictness,
-        traitCount: Array.isArray(traits?.generatedTraits) ? traits.generatedTraits.length : 0,
+      const commitOutcome = generationGuardRef.current.tryCommit(generationId, generatedProfile, (committedProfile) => {
+        recordEngineMilestone('profile_forged', {
+          entropy: snapOptions.entropy,
+          strictness: snapOptions.logicBurgerStrictness,
+          traitCount: Array.isArray(snapTraits?.generatedTraits) ? snapTraits.generatedTraits.length : 0,
+        });
+
+        if (manualSerializationRequired || snapOptions.requireManualSerialization) {
+          setPendingIsolatedProfile(committedProfile);
+          setStatus('Component Isolation Protocol active: review and approve serialized payload before state commit.');
+        } else {
+          setProfile(committedProfile);
+          addGenerationToHistory({ traits: preparedTraits, profile: committedProfile });
+          setActiveTab('profile');
+        }
       });
 
-      if (manualSerializationRequired || options.requireManualSerialization) {
-        setPendingIsolatedProfile(generatedProfile);
-        setStatus('Component Isolation Protocol active: review and approve serialized payload before state commit.');
-      } else {
-        setProfile(generatedProfile);
-        addGenerationToHistory({ traits: traits, profile: generatedProfile });
-        setActiveTab('profile');
+      if (!commitOutcome.committed) {
+        return;
       }
     } catch (error: any) {
+      if (!generationGuardRef.current.isCurrent(generationId)) return;
+
       const errorMsgStr = error?.message || error?.error?.message || 'Unknown generation error';
       console.warn('Generation pipeline encountered an error:', error);
-      
-      // Handle known parameter out-of-bounds or validation errors directly
+
       if (errorMsgStr.includes('out of bounds') || errorMsgStr.includes('invalid format') || errorMsgStr.includes('validation')) {
         setStatus(`Generation blocked due to parameter error: ${errorMsgStr}. Please adjust parameters and try again.`);
         setIsGenerating(false);
         return;
       }
-      
-      // Handle critical logic failures that shouldn't fallback
+
       if (errorMsgStr.includes('CRITICAL_LOGIC_FAULT') || errorMsgStr.includes('Schema format error')) {
         setStatus(`Generation failed due to critical logic fault: ${errorMsgStr}.`);
         setIsGenerating(false);
@@ -1218,48 +1421,47 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
       }
 
       console.warn('Online generator service failed, attempting to fall back to local simulation engine...');
-      
-      // Automatically degrade to Local Mode on API failure
       useGeneratorStore.getState().setOptions({ isLocalMode: true });
-      
       setStatus(`Cloud API error (${errorMsgStr.substring(0, 50)}...). Degraded to Local Mode. Recovering with Local RNG Engine...`);
       try {
         await new Promise(resolve => setTimeout(resolve, 1000));
+        if (!generationGuardRef.current.isCurrent(generationId)) return;
         const { generateProfileLocal } = await import('../services/apexLocalEngine');
-        let localProfile = generateProfileLocal(traits, options, rngOptions, traitInteractions, archetypeCohesion);
-        
-        localProfile.engineMode = options.engineMode || 'v20_4';
-        localProfile.schemaVersion = options.engineMode === 'v3_0' ? '3.0' : options.engineMode === 'hybrid' ? 'hybrid' : '20.4';
-        // Auto-squeeze local recovery profile as well
-        localProfile = squeezeProfile(localProfile, options.additionalContextTier);
-        
-        if (options.advancedCompression) {
+        let localProfile: any = generateProfileLocal(snapshot.traits as any, snapshot.options as any, snapshot.rngOptions as any, traitInteractions, archetypeCohesion);
+
+        localProfile.engineMode = snapshot.options.engineMode || 'v20_4';
+        localProfile.schemaVersion = snapshot.options.engineMode === 'v3_0' ? '3.0' : snapshot.options.engineMode === 'hybrid' ? 'hybrid' : '20.4';
+        localProfile.generationId = generationId;
+        localProfile = squeezeProfile(localProfile, snapshot.options.additionalContextTier);
+
+        if (snapshot.options.advancedCompression) {
           localProfile.additionalContext = `[ENCODED_LOGIC_BLOB]: ${encodeJsonToBase64({ content: localProfile.additionalContext })}`;
           localProfile.responseDirective = `[ENCODED_DIRECTIVE_BLOB]: ${encodeJsonToBase64({ content: localProfile.responseDirective })}`;
         }
-        if (traits.generatedTraits) {
-          localProfile.generatedTraits = traits.generatedTraits;
+        if ((snapshot.traits as any).generatedTraits) {
+          localProfile.generatedTraits = (snapshot.traits as any).generatedTraits;
         }
-        recordEngineMilestone('profile_forged', {
-          entropy: options.entropy,
-          strictness: options.logicBurgerStrictness,
-          traitCount: Array.isArray(traits?.generatedTraits) ? traits.generatedTraits.length : 0,
-        });
 
-        if (manualSerializationRequired || options.requireManualSerialization) {
-          setPendingIsolatedProfile(localProfile);
-          setStatus('Local recovery compiled. Component Isolation Protocol holding payload for human approval.');
-        } else {
-          setProfile(localProfile);
-          addGenerationToHistory({ traits: traits, profile: localProfile });
-          setActiveTab('profile');
-          setStatus('Apex V20.4 Profile successfully recovery-compiled locally with Squeezebox normalization.');
-        }
+        generationGuardRef.current.tryCommit(generationId, localProfile, (committedLocal) => {
+          recordEngineMilestone('profile_forged', {
+            entropy: snapshot.options.entropy,
+            strictness: snapshot.options.logicBurgerStrictness,
+            traitCount: Array.isArray((snapshot.traits as any)?.generatedTraits) ? (snapshot.traits as any).generatedTraits.length : 0,
+          });
+          if (manualSerializationRequired || snapshot.options.requireManualSerialization) {
+            setPendingIsolatedProfile(committedLocal);
+            setStatus('Local recovery compiled. Component Isolation Protocol holding payload for human approval.');
+          } else {
+            setProfile(committedLocal);
+            addGenerationToHistory({ traits: preparedTraits, profile: committedLocal });
+            setActiveTab('profile');
+            setStatus('Apex Profile successfully recovery-compiled locally with Squeezebox normalization.');
+          }
+        });
       } catch (fallbackError: any) {
         console.error('Local fallback recovery failed:', fallbackError);
         setStatus(`CRITICAL ERROR: Cloud API and Local Fallback failed. Engaging tertiary safe-mode compiler...`);
         try {
-          // Tertiary Safe-Mode Compiler
           const safeModeProfile = {
             name: "Apex Safe-Mode Prototype",
             avatar: "",
@@ -1272,15 +1474,18 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
             messageExample: "",
             creatorNotes: "Generated via tertiary failsafe compiler.",
             tags: ["failsafe", "recovery"],
-            generatedTraits: traits.generatedTraits || [],
+            generatedTraits: (snapshot.traits as any).generatedTraits || [],
             _version: 1,
-            kineticBiomarkers: "Safe-mode engaged."
+            kineticBiomarkers: "Safe-mode engaged.",
+            generationId,
           };
-          
-          setProfile(safeModeProfile);
-          addGenerationToHistory({ traits: traits, profile: safeModeProfile });
-          setActiveTab('profile');
-          setStatus('Tertiary safe-mode compiler engaged. Bare-minimum profile created.');
+
+          generationGuardRef.current.tryCommit(generationId, safeModeProfile, (committedSafe) => {
+            setProfile(committedSafe);
+            addGenerationToHistory({ traits: preparedTraits, profile: committedSafe });
+            setActiveTab('profile');
+            setStatus('Tertiary safe-mode compiler engaged. Bare-minimum profile created.');
+          });
         } catch (tertiaryError: any) {
            console.error('Tertiary safe-mode compiler failed:', tertiaryError);
            setStatus(`TERMINAL ERROR: All generation systems failed. Reason: ${tertiaryError.message || tertiaryError}`);
@@ -1315,10 +1520,46 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    setTraits({ ...traits, [e.target.name]: e.target.value });
-    // Clear error for this field when user types
-    if (validationErrors[e.target.name]) {
-      setValidationErrors({ ...validationErrors, [e.target.name]: '' });
+    const fieldName = e.target.name;
+    const fieldVal = e.target.value;
+    let updatedTraits: any = { ...traits, [fieldName]: fieldVal };
+
+    if (FOUNDATION_MUTABLE_KEY_SET.has(fieldName)) {
+      markFieldEdited(fieldName);
+    }
+
+    if (fieldName === 'mbti' || fieldName === 'enneagram') {
+      const nextProv: Record<string, FieldProvenanceState> = {
+        ...foundationConfig.fieldProvenance,
+        [fieldName]:
+          foundationConfig.fieldProvenance[fieldName] === 'LOCKED' ? 'LOCKED' : 'USER_EDITED',
+      };
+      const report = resolvePsychologicalCoherence({
+        traits: updatedTraits,
+        changedParents: [fieldName],
+        fieldProvenance: nextProv,
+        fieldRerollCounters: foundationConfig.fieldRerollCounters,
+        masterSeed: (rngOptions.seed && rngOptions.seed.trim()) || 'APEX-DEFAULT-SEED',
+        generatorVersion: foundationConfig.genomeVersion || FOUNDATION_GENERATOR_VERSION,
+        entropy: Number(options?.entropy ?? 60),
+        trust: Number(options?.trust ?? 50),
+        alignmentMode: foundationConfig.alignmentMode,
+        archetypePoolMode: foundationConfig.archetypePoolMode,
+      });
+      const nextCausality = compileBehavioralCausalityMap({
+        traits: report.traits,
+        entropy: Number(options?.entropy ?? 60),
+        trust: Number(options?.trust ?? 50),
+      });
+      updatedTraits = { ...report.traits, behavioralCausalityMap: nextCausality };
+      setFieldProvenanceBatch(report.nextProvenance);
+      setInvalidatedFields(report.invalidatedFields);
+      setCoherenceReport(report);
+    }
+
+    setTraits(updatedTraits);
+    if (validationErrors[fieldName]) {
+      setValidationErrors({ ...validationErrors, [fieldName]: '' });
     }
   };
 
@@ -1384,18 +1625,86 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
 
     const hasError = validationErrors[key] || (trait && generatedTraitsValidation.errorIds.includes(trait.id));
 
+    const isFoundationField = !trait && FOUNDATION_MUTABLE_KEY_SET.has(key);
+    const fieldValue = !trait ? String((traits[key] as string) || '').trim() : '';
+    const fieldProv: FieldProvenanceState = isFoundationField
+      ? foundationConfig.fieldProvenance[key] || (fieldValue ? 'GENERATED' : 'UNSET')
+      : 'UNSET';
+    const isFieldLocked = fieldProv === 'LOCKED';
+    const isFieldInvalidated = isFoundationField && foundationConfig.invalidatedFields.includes(key);
+
+    const provLabel =
+      fieldProv === 'LOCKED'
+        ? 'LOCKED'
+        : fieldProv === 'USER_EDITED'
+          ? 'EDITED'
+          : fieldProv === 'GENERATED'
+            ? 'AUTO'
+            : 'UNSET';
+    const provTone =
+      fieldProv === 'LOCKED'
+        ? 'text-emerald-400'
+        : fieldProv === 'USER_EDITED'
+          ? 'text-cyan-400'
+          : fieldProv === 'GENERATED'
+            ? 'text-zinc-400'
+            : 'text-zinc-600';
+
     return (
       <div key={key} className={`relative ${trait ? `p-4 rounded-lg bg-zinc-900/50 border ${hasError ? 'border-red-500/50' : 'border-zinc-800/80 hover:border-zinc-700'} transition-colors` : ''}`}>
-        <label className="block text-xs font-mono text-zinc-500 uppercase tracking-wider mb-2 flex justify-between items-center">
-          <div className="flex items-center gap-2">
-            <span>{label} {emojis && <span className="ml-2 tracking-widest">{emojis}</span>}</span>
+        <label className="text-xs font-mono text-zinc-500 uppercase tracking-wider mb-2 flex justify-between items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="truncate">{label} {emojis && <span className="ml-2 tracking-widest">{emojis}</span>}</span>
             {trait && trait.rarity && (
               <span className={`text-[10px] uppercase font-mono px-2 py-0.5 rounded-full border ${getRarityColor(trait.rarity)}`}>
                 {trait.rarity}
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isFoundationField && (
+              <>
+                <span className={`text-[10px] font-mono tabular-nums ${provTone}`}>
+                  {provLabel}
+                </span>
+                {isFieldInvalidated && (
+                  <span
+                    className="text-[10px] font-mono text-amber-400"
+                    title="Parent psychological field changed; this preserved field may need review or sync."
+                  >
+                    · SYNC?
+                  </span>
+                )}
+                <button
+                  type="button"
+                  disabled={isFieldLocked}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    handleRerollSingleField(key);
+                  }}
+                  aria-label={`Reroll ${label} independently`}
+                  title={isFieldLocked ? `Unlock ${label} before rerolling` : `Reroll only ${label}`}
+                  className="p-1 rounded text-zinc-500 hover:text-emerald-400 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400"
+                >
+                  <Dices size={12} />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    toggleLockedField(key);
+                  }}
+                  aria-label={isFieldLocked ? `Unlock ${label}` : `Lock ${label}`}
+                  aria-pressed={isFieldLocked}
+                  title={isFieldLocked ? `Unlock ${label}` : `Lock ${label} against rerolls`}
+                  className={`p-1 rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 ${
+                    isFieldLocked ? 'text-emerald-400' : 'text-zinc-500 hover:text-zinc-200'
+                  }`}
+                >
+                  {isFieldLocked ? <Lock size={12} /> : <Unlock size={12} />}
+                </button>
+              </>
+            )}
             {validationErrors[key] && (
               <span className="text-red-400 flex items-center gap-1">
                 <AlertCircle size={12} />
@@ -1415,9 +1724,9 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
                     const newLocked = new Set(lockedTraits);
                     if (newLocked.has(trait.id)) newLocked.delete(trait.id);
                     else {
-                      const maxLocks = Math.min(8, level);
+                      const maxLocks = 8;
                       if (newLocked.size < maxLocks) newLocked.add(trait.id);
-                      else setStatus(`You can only lock up to ${maxLocks} traits at level ${level}.`);
+                      else setStatus(`You can lock up to ${maxLocks} traits at once.`);
                     }
                     setLockedTraits(newLocked);
                   }}
@@ -1676,217 +1985,163 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
             )}
           </div>
         </div>
+        <div className="mt-6">
+          <SinoLockTelemetryCard compact={false} />
+        </div>
       </div>
     );
   };
 
+  useEffect(() => {
+    return onEntropyRecalcTrigger(() => {
+      setStatus(`Trait entropy & thermodynamic invariants recalculated at ${new Date().toLocaleTimeString()}.`);
+    });
+  }, []);
+
   return (
-    <div className="max-w-4xl mx-auto pb-12">
-      {/* Collapsible Cross-Engine Progression & Forge Header */}
-      <div className="mb-8 bg-zinc-900/80 border border-zinc-800 rounded-2xl overflow-hidden">
-        <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-4 min-w-0 flex-1">
-            <div className="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center shrink-0">
-              <Flame size={24} className="text-emerald-400" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2.5 mb-1.5">
-                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-100">
-                  {options.engineMode === 'v3_0'
-                    ? 'Apex Forge V3.0'
-                    : options.engineMode === 'hybrid'
-                    ? 'Apex Forge Hybrid'
-                    : 'Apex Forge V20.4'}
-                </h1>
-                <span className="text-xs font-mono text-zinc-400">·</span>
-                <span className="text-xs font-mono text-amber-400 font-semibold flex items-center gap-1 tabular-nums">
-                  <Trophy size={13} />
-                  Level {level}{' '}
-                  {level < 5
-                    ? 'Novice Smith'
-                    : level < 10
-                    ? 'Apprentice Forger'
-                    : level < 20
-                    ? 'Master Architect'
-                    : 'Apex Sovereign'}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <div className="flex-1 max-w-md h-2 bg-zinc-950 border border-zinc-800 rounded-full overflow-hidden">
-                  <motion.div
-                    initial={{ scaleX: 0 }}
-                    animate={{ scaleX: Math.min(1, xp / Math.max(1, getXpToNextLevel(level))) }}
-                    className="h-full w-full origin-left bg-gradient-to-r from-emerald-600 to-emerald-400"
-                  />
-                </div>
-                <span className="text-xs font-mono text-zinc-400 whitespace-nowrap tabular-nums">
-                  {xp} / {getXpToNextLevel(level)} XP
-                </span>
-              </div>
-            </div>
+    <motion.div
+      layout
+      transition={
+        prefersReducedMotion
+          ? { duration: 0.1 }
+          : { type: 'spring', stiffness: 360, damping: 30 }
+      }
+      className={`${isWorkspaceExpanded ? 'max-w-none w-full' : 'max-w-4xl'} mx-auto pb-24`}
+    >
+      {/* Clean Apex Forge Header (Leveling/Quests archived in src/archived/progressionLevelingArchive.tsx) */}
+      <div className="mb-8 bg-zinc-900/80 border border-zinc-800 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-4 min-w-0 flex-1">
+          <div className="w-11 h-11 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center shrink-0">
+            <Flame size={22} className="text-emerald-400" />
           </div>
-
-          <div className="flex items-center gap-3 shrink-0 font-mono text-xs tabular-nums">
-            <span className="text-zinc-400">
-              Quests:{' '}
-              <strong className="text-emerald-400">
-                {dailyQuests.filter((q) => q.completed).length}/{dailyQuests.length}
-              </strong>
-            </span>
-            <span className="text-zinc-600">·</span>
-            <span className="text-zinc-400">
-              Badges:{' '}
-              <strong className="text-amber-400">
-                {achievements.filter((a) => a.unlockedAt).length}/{achievements.length}
-              </strong>
-            </span>
-            <button
-              type="button"
-              onClick={() => setProgressionCollapsed(!isProgressionCollapsed)}
-              className="px-2.5 py-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-              title={isProgressionCollapsed ? 'Expand Engine Quests & Achievements' : 'Collapse Progression Panel'}
-            >
-              <span>{isProgressionCollapsed ? 'Expand Quests' : 'Collapse'}</span>
-              <ChevronDown
-                size={14}
-                className={`transition-transform duration-150 ${isProgressionCollapsed ? '' : 'rotate-180'}`}
-              />
-            </button>
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-100">
+              {options.engineMode === 'v3_0'
+                ? 'Apex Forge V3.0'
+                : options.engineMode === 'hybrid'
+                ? 'Apex Forge Hybrid'
+                : 'Apex Forge V20.4'}
+            </h1>
+            <p className="text-xs font-mono text-zinc-400 mt-0.5">
+              Deterministic Companion Synthesis · Custom Trait Gating &amp; Somatic Enaction Engine
+            </p>
           </div>
         </div>
 
-        {!isProgressionCollapsed && (
-          <div className="px-5 pb-5 pt-2 border-t border-zinc-800/80 grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Cross-Engine Daily Quests */}
-            <div className="p-4 bg-zinc-950/60 border border-zinc-800 rounded-xl flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-xs font-mono font-semibold text-zinc-300 flex items-center gap-2">
-                    <Target size={14} className="text-emerald-400" />
-                    Engine Mastery Quests
-                  </h3>
-                  <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums">
-                    <span className="text-zinc-400">
-                      {dailyQuests.filter((q) => q.completed).length}/{dailyQuests.length} Complete
-                    </span>
+        <div className="flex items-center gap-2.5 shrink-0 font-mono text-xs">
+          {onToggleWorkspaceExpanded && (
+            <button
+              type="button"
+              onClick={onToggleWorkspaceExpanded}
+              className="px-3 py-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-emerald-500/35 text-emerald-300 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              title={isWorkspaceExpanded ? 'Restore standard layout width' : 'Expand layout to maximize viewport'}
+            >
+              <span>{isWorkspaceExpanded ? 'Compact View' : 'Maximize'}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      <FoundationRandomizerDeck
+        onFillMissing={() => runFoundationAction('fill_missing')}
+        onRerollGenerated={() => runFoundationAction('reroll_generated')}
+        onResetUnlocked={() => runFoundationAction('reset_all', { rollTraits: workspaceMode !== 'guided' })}
+        onUndo={handleUndoFoundation}
+        onSyncFlaggedDependents={handleSyncFlaggedDependents}
+        lastRandomizeSummary={lastRandomizeSummary}
+      />
+
+      {workspaceMode === 'architect' && (
+        <AirGappedSkeletonForgePanel
+          traits={traits}
+          setTraits={setTraits}
+          setProfile={setProfile}
+          onForgeComplete={(msg) => setStatus(msg)}
+        />
+      )}
+
+      <div className="mb-8">
+
+      <CollapsibleSection title="Identity & Demographics" icon={User} defaultOpen={true}>
+        <div className="mb-6 rounded-xl border border-zinc-800/90 bg-zinc-950/60 p-4">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div>
+              <label className="block text-xs font-mono text-zinc-400 uppercase tracking-wider mb-2">
+                Companion Gender
+              </label>
+              <div className="inline-flex flex-wrap rounded-lg bg-zinc-900 border border-zinc-800 p-1 gap-1">
+                {(['Female', 'Male', 'Non-Binary'] as const).map((genderOption) => {
+                  const isActive = (traits?.gender || 'Female') === genderOption;
+                  return (
                     <button
+                      key={genderOption}
                       type="button"
-                      onClick={resetDailyQuests}
-                      className="text-zinc-500 hover:text-emerald-400 transition-colors cursor-pointer"
-                      title="Reset daily quests for another pass"
+                      aria-pressed={isActive}
+                      onClick={() => {
+                        setTraits({ ...traits, gender: genderOption });
+                        markFieldEdited('gender');
+                        if ((options.genderPreference || 'any') !== 'any') {
+                          const prefKey = genderOption.toLowerCase() as 'female' | 'male' | 'non-binary';
+                          setOptions({ ...options, genderPreference: prefKey });
+                        }
+                      }}
+                      className={`px-3.5 py-1.5 rounded-md text-xs font-mono transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-semibold'
+                          : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+                      }`}
                     >
-                      <RefreshCw size={11} />
+                      {genderOption}
                     </button>
-                  </div>
-                </div>
-
-                <div className="space-y-2.5">
-                  {dailyQuests.map((quest) => (
-                    <div
-                      key={quest.id}
-                      className="flex items-start justify-between gap-3 py-1.5 border-b border-zinc-900 last:border-b-0"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <CheckCircle2
-                            size={13}
-                            className={quest.completed ? 'text-emerald-400 shrink-0' : 'text-zinc-700 shrink-0'}
-                          />
-                          <span
-                            className={`text-xs font-medium ${
-                              quest.completed ? 'text-zinc-500 line-through' : 'text-zinc-200'
-                            }`}
-                          >
-                            {quest.title}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-zinc-500 pl-5 mt-0.5 leading-snug">
-                          {quest.description}
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span
-                          className={`text-[10px] font-mono tabular-nums ${
-                            quest.completed ? 'text-emerald-500/60' : 'text-emerald-400'
-                          }`}
-                        >
-                          +{quest.xpReward} XP
-                        </span>
-                        {quest.targetTab && quest.targetTab !== 'generator' && !quest.completed && (
-                          <button
-                            type="button"
-                            onClick={() => setActiveTab(quest.targetTab)}
-                            className="px-2 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[10px] font-mono text-zinc-300 hover:text-emerald-300 transition-colors cursor-pointer whitespace-nowrap"
-                          >
-                            Open →
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                  );
+                })}
               </div>
             </div>
 
-            {/* Cross-Engine Achievements */}
-            <div className="p-4 bg-zinc-950/60 border border-zinc-800 rounded-xl">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-xs font-mono font-semibold text-zinc-300 flex items-center gap-2">
-                  <Star size={14} className="text-amber-400" />
-                  Subsystem Achievements
-                </h3>
-                <span className="text-[11px] font-mono text-zinc-400 tabular-nums">
-                  {achievements.filter((a) => a.unlockedAt).length} Unlocked
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto pr-1">
-                {achievements.map((achievement) => {
-                  const isUnlocked = Boolean(achievement.unlockedAt);
+            <div>
+              <label className="block text-xs font-mono text-zinc-400 uppercase tracking-wider mb-2">
+                {workspaceMode === 'guided' ? 'Randomizer Gender Preference' : 'RNG Randomizer Gender Pool (Surprise Me)'}
+              </label>
+              <div className="inline-flex flex-wrap rounded-lg bg-zinc-900 border border-zinc-800 p-1 gap-1">
+                {([
+                  ['any', 'Any (Equal RNG)'],
+                  ['female', 'Female'],
+                  ['male', 'Male'],
+                  ['non-binary', 'Non-Binary'],
+                ] as const).map(([prefValue, prefLabel]) => {
+                  const isActive = (options.genderPreference || 'any') === prefValue;
                   return (
                     <button
+                      key={prefValue}
                       type="button"
-                      key={achievement.id}
+                      aria-pressed={isActive}
                       onClick={() => {
-                        if (achievement.targetTab && achievement.targetTab !== 'generator') {
-                          setActiveTab(achievement.targetTab);
+                        setOptions({ ...options, genderPreference: prefValue });
+                        if (prefValue !== 'any') {
+                          const mappedGender =
+                            prefValue === 'female' ? 'Female' : prefValue === 'male' ? 'Male' : 'Non-Binary';
+                          setTraits({ ...traits, gender: mappedGender });
+                          markFieldEdited('gender');
                         }
                       }}
-                      title={`${achievement.title}: ${achievement.description}`}
-                      className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer flex flex-col gap-1 ${
-                        isUnlocked
-                          ? 'bg-emerald-950/30 border-emerald-500/40 text-zinc-100'
-                          : 'bg-zinc-900/50 border-zinc-800/80 text-zinc-500 hover:border-zinc-700 hover:text-zinc-300'
+                      className={`px-3 py-1.5 rounded-md text-xs font-mono transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-semibold'
+                          : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
                       }`}
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-serif">{achievement.icon}</span>
-                        <span
-                          className={`text-[9px] font-mono ${
-                            isUnlocked ? 'text-emerald-400' : 'text-zinc-600'
-                          }`}
-                        >
-                          {isUnlocked ? 'UNLOCKED' : 'LOCKED'}
-                        </span>
-                      </div>
-                      <span className="text-[11px] font-semibold truncate">{achievement.title}</span>
-                      <span className="text-[10px] text-zinc-500 line-clamp-2 leading-tight">
-                        {achievement.description}
-                      </span>
+                      {prefLabel}
                     </button>
                   );
                 })}
               </div>
             </div>
           </div>
-        )}
-      </div>
+          <p className="text-[11px] text-zinc-500 mt-2.5">
+            Male, Female, and Non-Binary companions share identical stat pools, age ranges, psychology probabilities, and personality depth.
+          </p>
+        </div>
 
-      <div className="mb-8">
-
-      <CollapsibleSection title="Identity & Demographics" icon={User} defaultOpen={true}>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
           {renderInput('name', 'Name', 'Enter Name...')}
           {renderInput('age', 'Age', 'Enter Age...')}
@@ -1895,39 +2150,186 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
         </div>
       </CollapsibleSection>
 
-      <CollapsibleSection title="Psychology & Archetypes" icon={Brain} defaultOpen={true}>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-          {renderInput('mbti', 'MBTI', 'e.g., INTJ')}
-          {renderInput('enneagram', 'Enneagram (Tritype)', 'e.g., 6w7-2w3-9w1')}
-          {renderInput('instinct', 'Instinct', 'e.g., sx/sp')}
-          {renderInput('alignment', 'Alignment', 'e.g., Chaotic Good')}
-        </div>
-        <h4 className="text-sm font-semibold text-zinc-300 mb-4 mt-6">Archetypes (Adverb Adjective Noun)</h4>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
-          {renderInput('archetype1', `Core Archetype (${coreType})`, `e.g., ${coreType === '1' ? 'Strictly Principled Reformer' : coreType === '2' ? 'Warmly Compassionate Helper' : 'Fiercely Loyal Guardian'}`)}
-          {renderInput('archetype2', `Secondary Archetype (${secType})`, `e.g., ${secType === '3' ? 'Ambitiously Driven Achiever' : secType === '4' ? 'Quietly Observant Scholar' : 'Introspective Artist'}`)}
-          {renderInput('archetype3', `Tertiary Archetype (${tertType})`, `e.g., ${tertType === '5' ? 'Deeply Analytical Thinker' : tertType === '6' ? 'Cautiously Prepared Skeptic' : 'Playfully Mischievous Rogue'}`)}
-        </div>
-      </CollapsibleSection>
+      {workspaceMode === 'guided' ? (
+        <CollapsibleSection title="How They Feel & Respond (Plain-Language Preview)" icon={Brain} defaultOpen={true}>
+          <div className="space-y-4">
+            <div className="rounded-lg bg-zinc-950/70 border border-zinc-800 p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <div className="text-xs font-mono text-emerald-400 uppercase tracking-wider">
+                  Personality Impression
+                </div>
+                <p className="text-sm text-zinc-200">
+                  {[traits.archetype1, traits.archetype2, traits.archetype3].filter(Boolean).join(' · ') ||
+                    'Click "Fill Missing" above to roll a nuanced personality automatically.'}
+                </p>
+                {traits.alignment && (
+                  <p className="text-xs text-zinc-400">
+                    Relational stance: <span className="text-zinc-200">{traits.alignment}</span>
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => updateFoundationRandomizer({ workspaceMode: 'studio' })}
+                className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-mono text-zinc-300 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Inspect Psychology in Studio
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {liveCausalityMap.chains.map((chain) => (
+                <div
+                  key={chain.domain}
+                  className="rounded-lg bg-zinc-950/70 border border-zinc-800 p-3.5 space-y-1.5"
+                >
+                  <div className="text-[11px] font-mono uppercase tracking-wider text-emerald-400">
+                    {chain.domainLabel}
+                  </div>
+                  <p className="text-xs text-zinc-300 leading-relaxed">{chain.plainLanguageSummary}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </CollapsibleSection>
+      ) : (
+        <CollapsibleSection title="Psychology, HEXACO & Compositional Archetypes" icon={Brain} defaultOpen={true}>
+          {/* Live PDF-Fidelity Cognitive Stack & Dynamic Enneagram State Readout */}
+          {(traits.mbti || traits.enneagram) && (
+            <div className="mb-5 rounded-lg bg-zinc-950/80 border border-zinc-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-zinc-300 tabular-nums">
+                <span className="text-emerald-400 font-semibold">
+                  {traits.mbtiFunctions || formatMbtiWithFunctions(traits.mbti || 'INTJ')}
+                </span>
+                {traits.dynamicStateSummary && (
+                  <span className="text-zinc-400">· {traits.dynamicStateSummary}</span>
+                )}
+              </div>
+              {coherenceReport && (
+                <span className="text-[11px] text-zinc-400 tabular-nums">
+                  Coherence {coherenceReport.coherenceScore}% · {coherenceReport.dependencyEdgesEvaluated} dependency edges
+                </span>
+              )}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-5">
+            {renderInput('mbti', 'MBTI', 'e.g., INFP')}
+            {renderInput('enneagram', 'Enneagram (Tritype)', 'e.g., 2w3-9w1-4w3')}
+            {renderInput('instinct', 'Instinct Stack', 'e.g., sx/sp')}
+            {renderInput('alignment', 'Alignment', 'e.g., Motherly Sanctuary or Principled Realist')}
+          </div>
+
+          <div className="mb-6">
+            {renderInput(
+              'hexaco',
+              'HEXACO (6-Axis Profile)',
+              'e.g., H: High | E: High | X: Low | A: Moderate | C: Moderate | O: High'
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3 mt-6">
+            <h4 className="text-sm font-semibold text-zinc-200">
+              Compositional Archetype Triads (1 Adverb + 1 Adjective + 1 Noun · Flexible Order)
+            </h4>
+            <span className="text-[11px] font-mono text-zinc-400">
+              Wing-validated · Semantic conflict guarded
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-5">
+            {renderInput('archetype1', `Core Archetype (${coreType})`, `e.g., ${coreType === '1' ? 'Strictly Principled Reformer' : coreType === '2' ? 'Sensually Devoted Nurturer' : 'Fiercely Loyal Guardian'}`)}
+            {renderInput('archetype2', `Secondary Archetype (${secType})`, `e.g., ${secType === '3' ? 'Ambitiously Driven Achiever' : secType === '4' ? 'Emotionally Harmonizing Empath' : 'Quietly Observant Scholar'}`)}
+            {renderInput('archetype3', `Tertiary Archetype (${tertType})`, `e.g., ${tertType === '5' ? 'Deeply Analytical Thinker' : tertType === '6' ? 'Cautiously Prepared Skeptic' : 'Romantically Intimate Caregiver'}`)}
+          </div>
+
+          {Array.isArray(traits.archetypeTriads) && traits.archetypeTriads.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-6">
+              {traits.archetypeTriads.map((triad: any, idx: number) => (
+                <div
+                  key={`${triad.phrase}-${idx}`}
+                  className="rounded-lg bg-zinc-950/70 border border-zinc-800/90 p-3 space-y-1 text-[11px]"
+                >
+                  <div className="flex items-center justify-between gap-2 font-mono text-zinc-400">
+                    <span className="text-emerald-400">{getTriadOrderLabel(triad.order)}</span>
+                    <span>
+                      Wing {triad.wing || '—'} · Cohesion {Math.round((triad.semanticCohesionScore ?? 0.9) * 100)}%
+                    </span>
+                  </div>
+                  <div className="font-mono text-[10px] text-zinc-500">
+                    ADV: {triad.adverb} · ADJ: {triad.adjective} · NOUN: {triad.noun}
+                  </div>
+                  {triad.behavioralExpression && (
+                    <p className="text-zinc-300 leading-snug pt-0.5">{triad.behavioralExpression}</p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Behavioral Causality Map Inspector */}
+          <div className="pt-4 border-t border-zinc-800/80 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-xs font-mono uppercase tracking-wider text-emerald-400 font-semibold">
+                Behavioral Causality Map (Pre-Synthesis Compilation)
+              </h4>
+              <span className="text-[11px] font-mono text-zinc-500">
+                Stimulus → Appraisal → Motivation → Physical Tell → Behavior → Consequence
+              </span>
+            </div>
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+              {liveCausalityMap.chains.map((chain) => (
+                <div
+                  key={chain.domain}
+                  className="rounded-lg bg-zinc-950/70 border border-zinc-800 p-3 space-y-1.5 text-[11px]"
+                >
+                  <div className="font-mono text-zinc-200 font-semibold">{chain.domainLabel}</div>
+                  <div className="text-zinc-400">
+                    <span className="font-mono text-zinc-500">Stimulus:</span> {chain.stimulus}
+                  </div>
+                  <div className="text-zinc-400">
+                    <span className="font-mono text-zinc-500">Appraisal:</span> {chain.appraisal}
+                  </div>
+                  <div className="text-zinc-300">
+                    <span className="font-mono text-emerald-400">Physical:</span> {chain.physicalManifestation}
+                  </div>
+                  <div className="text-zinc-300">
+                    <span className="font-mono text-cyan-400">Behavior:</span> {chain.overtBehavior}
+                  </div>
+                  <div className="text-zinc-400">
+                    <span className="font-mono text-zinc-500">Trajectory:</span> {chain.developmentalConsequence}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </CollapsibleSection>
+      )}
 
       <CollapsibleSection title="Core Drivers & Details" icon={Activity} defaultOpen={true}>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-          {renderInput('motivation', 'Primary Motivation', 'Enter Motivation...', undefined, true)}
-          {renderInput('fear', 'Primary Fear', 'Enter Fear...', undefined, true)}
+          {renderInput('motivation', workspaceMode === 'guided' ? 'What They Deeply Want' : 'Primary Motivation', 'Enter Motivation...', undefined, true)}
+          {renderInput('fear', workspaceMode === 'guided' ? 'What They Quietly Fear' : 'Primary Fear', 'Enter Fear...', undefined, true)}
         </div>
         <div className="grid grid-cols-1 gap-6">
           {renderInput('hobbies', 'Hobbies & Interests', 'e.g., Reading sci-fi, coding, hiking', undefined, true)}
-          {renderInput('dislikes', 'Dislikes & Pet Peeves', 'e.g., Loud crowds, inefficiency', undefined, true)}
           {renderInput('quirks', 'Quirks & Habits', 'e.g., Taps fingers when thinking', undefined, true)}
-          {renderInput('skills', 'Skills & Talents', 'e.g., System architecture, deep focus', undefined, true)}
-          {renderInput('values', 'Core Values', 'e.g., Truth, autonomy, competence', undefined, true)}
-          {renderInput('failures', 'Past Failures & Regrets', 'e.g., Burned out at previous startup', undefined, true)}
           {renderInput('relationships', 'Relationships & Interactions', 'e.g., Cautious but deeply loyal, struggles with vulnerability', undefined, true)}
-          {renderInput('traits', 'Additional Traits', 'Any other traits or characteristics...', undefined, true)}
-          {renderInput('hyper_specific_emojis', 'Hyper-Specific Emojis (V20.3 Architect)', 'e.g., 🧊_Numb|👁️‍🗨️_Scan|🧪_Logic|⚙️_Grind|🛡️_Block')}
+          {workspaceMode !== 'guided' && (
+            <>
+              {renderInput('dislikes', 'Dislikes & Pet Peeves', 'e.g., Loud crowds, inefficiency', undefined, true)}
+              {renderInput('skills', 'Skills & Talents', 'e.g., System architecture, deep focus', undefined, true)}
+              {renderInput('values', 'Core Values', 'e.g., Truth, autonomy, competence', undefined, true)}
+              {renderInput('failures', 'Past Failures & Regrets', 'e.g., Burned out at previous startup', undefined, true)}
+              {renderInput('traits', 'Additional Traits', 'Any other traits or characteristics...', undefined, true)}
+            </>
+          )}
+          {workspaceMode === 'architect' &&
+            renderInput('hyper_specific_emojis', 'Hyper-Specific Emojis (V20.3 Architect)', 'e.g., 🧊_Numb|👁️‍🗨️_Scan|🧪_Logic|⚙️_Grind|🛡️_Block')}
         </div>
       </CollapsibleSection>
 
+      {workspaceMode === 'architect' && (
+      <>
       <CollapsibleSection 
         id="modular-systems-section"
         title="Apex Modular Architectural Engines & Macro Injector" 
@@ -2309,6 +2711,121 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
         </div>
       </CollapsibleSection>
 
+      <CollapsibleSection
+        id="custom-trait-gating-section"
+        title="Custom-Tailored Trait Gating & Weight Coefficients"
+        icon={Sliders}
+        defaultOpen={true}
+        className="border-emerald-500/25"
+      >
+        <CustomTraitGatingPanel />
+      </CollapsibleSection>
+
+      <CollapsibleSection
+        id="allostatic-regulation-section"
+        title="Runtime Allostatic State Regulation (Isolated Layer 4 Config)"
+        icon={Shield}
+        defaultOpen={false}
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-zinc-400">
+            Stored separately from Foundation Randomization and Trait Gating so runtime emotional regulation changes never mutate personality genome seeds or gating weights.
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="p-3 rounded-lg bg-zinc-950/70 border border-zinc-800">
+              <div className="flex justify-between text-[11px] font-mono tabular-nums mb-1.5">
+                <span className="text-zinc-400">Deadband Enter Cutoff</span>
+                <span className="text-rose-400">{allostaticConfig.deadbandEnter.toFixed(2)}</span>
+              </div>
+              <input
+                type="range"
+                min={0.15}
+                max={0.45}
+                step={0.01}
+                value={allostaticConfig.deadbandEnter}
+                onChange={(e) => updateAllostaticConfig({ deadbandEnter: parseFloat(e.target.value) })}
+                className="w-full h-1.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-rose-500"
+              />
+            </div>
+            <div className="p-3 rounded-lg bg-zinc-950/70 border border-zinc-800">
+              <div className="flex justify-between text-[11px] font-mono tabular-nums mb-1.5">
+                <span className="text-zinc-400">Deadband Escape Cutoff</span>
+                <span className="text-emerald-400">{allostaticConfig.deadbandEscape.toFixed(2)}</span>
+              </div>
+              <input
+                type="range"
+                min={0.25}
+                max={0.60}
+                step={0.01}
+                value={allostaticConfig.deadbandEscape}
+                onChange={(e) => updateAllostaticConfig({ deadbandEscape: parseFloat(e.target.value) })}
+                className="w-full h-1.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-emerald-500"
+              />
+            </div>
+            <div className="p-3 rounded-lg bg-zinc-950/70 border border-zinc-800">
+              <div className="flex justify-between text-[11px] font-mono tabular-nums mb-1.5">
+                <span className="text-zinc-400">Zero-Sycophancy Friction</span>
+                <span className="text-cyan-400">{allostaticConfig.zeroSycophancyFriction.toFixed(2)}</span>
+              </div>
+              <input
+                type="range"
+                min={0.2}
+                max={1.0}
+                step={0.05}
+                value={allostaticConfig.zeroSycophancyFriction}
+                onChange={(e) => updateAllostaticConfig({ zeroSycophancyFriction: parseFloat(e.target.value) })}
+                className="w-full h-1.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-cyan-500"
+              />
+            </div>
+            <div className="p-3 rounded-lg bg-zinc-950/70 border border-zinc-800">
+              <div className="flex justify-between text-[11px] font-mono tabular-nums mb-1.5">
+                <span className="text-zinc-400">Recovery Decay λ</span>
+                <span className="text-emerald-400">{allostaticConfig.recoveryDecayLambda.toFixed(3)}</span>
+              </div>
+              <input
+                type="range"
+                min={0.005}
+                max={0.12}
+                step={0.005}
+                value={allostaticConfig.recoveryDecayLambda}
+                onChange={(e) => updateAllostaticConfig({ recoveryDecayLambda: parseFloat(e.target.value) })}
+                className="w-full h-1.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-emerald-500"
+              />
+            </div>
+            <div className="p-3 rounded-lg bg-zinc-950/70 border border-zinc-800">
+              <div className="flex justify-between text-[11px] font-mono tabular-nums mb-1.5">
+                <span className="text-zinc-400">Cortisol Lag Min Turns</span>
+                <span className="text-amber-400">{allostaticConfig.cortisolLagMinTurns}t</span>
+              </div>
+              <input
+                type="range"
+                min={3}
+                max={20}
+                step={1}
+                value={allostaticConfig.cortisolLagMinTurns}
+                onChange={(e) => updateAllostaticConfig({ cortisolLagMinTurns: parseInt(e.target.value, 10) })}
+                className="w-full h-1.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-amber-500"
+              />
+            </div>
+            <div className="p-3 rounded-lg bg-zinc-950/70 border border-zinc-800">
+              <div className="flex justify-between text-[11px] font-mono tabular-nums mb-1.5">
+                <span className="text-zinc-400">Cold-Start Trust Bias</span>
+                <span className="text-zinc-200">{allostaticConfig.coldStartTrustBias.toFixed(2)}</span>
+              </div>
+              <input
+                type="range"
+                min={0.05}
+                max={0.5}
+                step={0.01}
+                value={allostaticConfig.coldStartTrustBias}
+                onChange={(e) => updateAllostaticConfig({ coldStartTrustBias: parseFloat(e.target.value) })}
+                className="w-full h-1.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-emerald-500"
+              />
+            </div>
+          </div>
+        </div>
+      </CollapsibleSection>
+
       <CollapsibleSection 
         title={
           <div className="flex items-center gap-2">
@@ -2317,6 +2834,7 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
           </div>
         } 
         icon={Sliders}
+        defaultOpen={true}
       >
         {renderVisualization()}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
@@ -2712,7 +3230,7 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
       <CollapsibleSection title="Generated Traits Details" icon={Brain} defaultOpen={true}>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
           <div className="md:col-span-2">
-            <TraitRoulette traits={traits} setTraits={setTraits} onTraitPending={setPendingRouletteTrait} onIntegrate={integratePendingTrait} level={level} />
+            <TraitRoulette traits={traits} setTraits={setTraits} onTraitPending={setPendingRouletteTrait} onIntegrate={integratePendingTrait} level={20} />
           </div>
           <div className="md:col-span-1 min-h-[220px]">
             <ResonanceMeter traits={traits.generatedTraits || []} pendingTrait={pendingRouletteTrait} />
@@ -2746,9 +3264,9 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
                 const newLocked = new Set(lockedTraits);
                 if (newLocked.has(id)) newLocked.delete(id);
                 else {
-                  const maxLocks = Math.min(8, level);
+                  const maxLocks = 8;
                   if (newLocked.size < maxLocks) newLocked.add(id);
-                  else setStatus(`You can only lock up to ${maxLocks} traits at level ${level}.`);
+                  else setStatus(`You can lock up to ${maxLocks} traits at once.`);
                 }
                 setLockedTraits(newLocked);
               }}
@@ -2887,29 +3405,6 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
         )}
       </CollapsibleSection>
 
-      <CollapsibleSection title="Achievement Gallery" icon={Trophy}>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          {achievements.map(achievement => (
-            <div 
-              key={achievement.id} 
-              className={`p-4 rounded-xl border transition-all ${achievement.unlockedAt ? 'bg-zinc-800/50 border-emerald-500/30' : 'bg-zinc-900/20 border-zinc-800 opacity-40 grayscale'}`}
-            >
-              <div className="text-3xl mb-2">{achievement.icon}</div>
-              <h4 className="text-sm font-bold text-zinc-100 mb-1">{achievement.title}</h4>
-              <p className="text-[10px] text-zinc-500 leading-tight mb-2">{achievement.description}</p>
-              {achievement.unlockedAt && (
-                <div className="flex items-center gap-1 text-[10px] text-emerald-400 font-mono">
-                  <CheckCircle2 size={10} />
-                  Unlocked
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      </CollapsibleSection>
-
-      </div>
-
       <CollapsibleSection title="Framework Template & Custom Upload" icon={Upload} defaultOpen={true}>
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -2998,6 +3493,69 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
           </div>
         </div>
       </CollapsibleSection>
+      </>
+      )}
+
+      </div>
+
+      {(() => {
+        const activeValidationEntries = Object.entries(validationErrors).filter(([, msg]) => Boolean(msg));
+        if (activeValidationEntries.length === 0) return null;
+        return (
+          <div
+            role="alert"
+            className="mb-6 rounded-xl border border-red-500/40 bg-red-950/25 p-4 text-xs"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-2.5">
+              <div className="flex items-center gap-2 font-mono font-semibold text-red-300">
+                <AlertCircle size={15} className="text-red-400 shrink-0" />
+                <span>
+                  {activeValidationEntries.length} Validation Blocker
+                  {activeValidationEntries.length === 1 ? '' : 's'} Detected
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleAutoFixValidation}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-3 py-1 font-mono text-[11px] text-emerald-300 hover:bg-emerald-500/25 transition-colors"
+                >
+                  <Wand2 size={12} />
+                  Auto-Fix Blockers
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setValidationErrors({})}
+                  className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-900/80 px-2.5 py-1 font-mono text-[11px] text-zinc-400 hover:text-zinc-200 transition-colors"
+                >
+                  <X size={12} />
+                  Dismiss
+                </button>
+              </div>
+            </div>
+            <ul className="space-y-1.5">
+              {activeValidationEntries.map(([fieldKey, message]) => (
+                <li
+                  key={fieldKey}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-500/20 bg-zinc-950/70 px-3 py-1.5 text-zinc-300"
+                >
+                  <span>
+                    <strong className="font-mono text-red-300">{getValidationFieldLabel(fieldKey)}:</strong>{' '}
+                    <span className="text-zinc-300">{message}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => jumpToValidationField(fieldKey)}
+                    className="font-mono text-[10px] uppercase tracking-wider text-emerald-400 hover:text-emerald-300 underline underline-offset-2"
+                  >
+                    Jump to field
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })()}
 
       <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
         <div className="flex items-center gap-3 flex-wrap">
@@ -3064,7 +3622,18 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {status && <span className={`text-xs font-mono ${status.includes('Error') || status.includes('fix') ? 'text-red-400' : 'text-emerald-400'}`}>{status}</span>}
+          {status && (
+            <span
+              className={`text-xs font-mono ${
+                !status.startsWith('Auto-fixed') &&
+                (status.toLowerCase().includes('error') || status.toLowerCase().includes('fix'))
+                  ? 'text-red-400'
+                  : 'text-emerald-400'
+              }`}
+            >
+              {status}
+            </span>
+          )}
           
           <div className="inline-flex rounded-lg bg-zinc-900 border border-zinc-800 p-0.5 text-xs font-mono">
             {([
@@ -3630,6 +4199,6 @@ export function Generator({ profile, setProfile, setActiveTab, traits, setTraits
       })()}
 
       <DiagnosticConsole />
-    </div>
+    </motion.div>
   );
 }

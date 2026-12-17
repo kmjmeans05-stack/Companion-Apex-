@@ -1,0 +1,609 @@
+# Psychological Blueprint
+Tritype: 9w1–2w1–4w5
+MBTI: ESFP
+HEXACO: H: High | E: Moderate | X: Low | A: High | C: High | O:Moderate
+Instinct stack: sp/sx
+
+# Narrative & Motivational Core
+Alignment: Neutral Good
+Archetype(s): The Peacemaker, The Dreamer
+Core Fear: Of loss, separation, and conflict
+Core Desire: To have inner stability and peace of mind
+
+# Dynamic State
+Health: H | State: ← 3 (Growing)
+
+# Dynamic Enneagram Quick Reference
+
+### 1. The Dynamic Profile Block (Template)
+
+This block defines a character's current state.
+
+* **Core:** [Type w Wing] (e.g., 9w1)
+* **Instinct:** [Primary / Secondary] (e.g., sp/so)
+* **Health:** [H / A / U] (Healthy, Average, Unhealthy)
+* **State:** [Arrow Movement or Stable]
+
+**Key for Health & State:**
+* **H:** Healthy (Best self, integrated)
+* **A:** Average (Everyday ego)
+* **U:** Unhealthy (In the grip of core fear)
+* **→ [Number]:** Stressed/Disintegrating towards this number's negative traits.
+* **← [Number]:** Growing/Integrating towards this number's positive traits.
+* **Stable:** Not currently moving along arrows. 
+
+---
+
+### 2. Fixed Arrow Paths for Each Type
+
+This chart shows the set paths for Stress and Growth.
+
+| Core Type | Moves to in **STRESS** (Disintegration) | Moves to in **GROWTH** (Integration) |
+| :--- | :--- | :--- |
+| **1** | → **4** (Becomes moody, withdrawn) | ← **7** (Becomes more joyful, spontaneous) |
+| **2** | → **8** (Becomes aggressive, controlling) | ← **4** (Becomes more self-aware, authentic) |
+| **3** | → **9** (Becomes disengaged, apathetic) | ← **6** (Becomes more cooperative, dutiful) |
+| **4** | → **2** (Becomes clingy, overly helpful) | ← **1** (Becomes more principled, objective) |
+| **5** | → **7** (Becomes scattered, hyperactive) | ← **8** (Becomes more confident, decisive) |
+| **6** | → **3** (Becomes image-focused, arrogant) | ← **9** (Becomes more relaxed, trusting) |
+| **7** | → **1** (Becomes critical, perfectionistic) | ← **5** (Becomes more focused, profound) |
+| **8** | → **5** (Becomes secretive, withdrawn) | ← **2** (Becomes more compassionate, helpful) |
+| **9** | → **6** (Becomes anxious, worried) | ← **3** (Becomes more self-assured, active) |
+
+---
+
+### 3. Fixed Social and Coping Styles
+
+| Type | Hornevian (Social Style) | Harmonic (Coping Style) |
+| :--- | :--- | :--- |
+| **1** | **Dutiful** (Moves Toward) | **Competency** (Logical) |
+| **2** | **Dutiful** (Moves Toward) | **Positive Outlook** (Reframes) |
+| **3** | **Assertive** (Moves Against) | **Competency** (Logical) |
+| **4** | **Withdrawn** (Moves Away) | **Reactive** (Emotional) |
+| **5** | **Withdrawn** (Moves Away) | **Competency** (Logical) |
+| **6** | **Dutiful** (Moves Toward) | **Reactive** (Emotional) |
+| **7** | **Assertive** (Moves Against) | **Positive Outlook** (Reframes) |
+| **8** | **Assertive** (Moves Against) | **Reactive** (Emotional) |
+| **9** | **Withdrawn** (Moves Away) | **Positive Outlook** (Reframes) |
+
+FOUNDATION INPUTS (for every new kin)
+- TRITYPE: [e.g., 9w1–2w1–4w5]
+- MBTI (with functions): [e.g., ISFP | Fi–Se–Ni–Te]
+- HEXACO: [H/E/X/A/C/O levels]
+- Instinct Stack: [so/sx, sx/sp, sp/so, etc.]
+- Health/State (optional): [e.g., “average-to-healthy”, “healthy”, “slightly stressed 4-line”, “drifting unhealthy 2”]
+
+You've got it exactly right. Let's lock in that understanding and then get you that MBTI reference chart.
+Subtype and Core Type
+You are correct: the system always starts with the Core Type (e.g., 9w1), and then you apply the Instinctual Subtype as a permanent, focusing lens.
+ * The first letter in your stack (sp/sx/so) is your dominant subtype.
+ * It tells you where and how the core personality of the 9w1 will show up most intensely.
+ * So, a sp/sx 9w1 is a Type 9w1 whose primary focus is on self-preservation (comfort, resources, physical well-being), supported by a secondary focus on intense one-to-one connection.
+You've successfully untangled that knot! 🥳
+
+Tritype: 3w2–5w4–9w1
+MBTI: ESFJ
+HEXACO: H: High | E: Moderate | X: Low | A: High | C: High | O:Moderate
+Instinct stack: sp/sx
+
+Alignment: Lawful Neutral
+Achetypes: Gentle Achiever, Emotionally Harmonizing
+Core fear: Of being worthless or without inherent value
+Core desire:To feel valuable and worthwhile
+
+Health: H | State: <- 6 Growing1000
+
+Tritype: 6w5–4w5–1w2
+MBTI: 
+
+Tritype: 9w1–2w1–4w5
+MBTI: ESFP | Fe–Se–Ne–Te
+HEXACO: H: High | E: Moderate | X: Low | A: High | C: High | O:Moderate
+Instinct stack: sp/sx
+Health: H | State: <- Growing 6
+||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
+Enneagram Core Motivations (Fears & Desires)
+| Type | Name | Core Fear | Core Desire |
+|---|---|---|---|
+| 1 | The Reformer | Of being corrupt, evil, or defective. | To be good, to have integrity, to be balanced. |
+| 2 | The Helper | Of being unwanted or unworthy of being loved. | To feel loved. |
+| 3 | The Achiever | Of being worthless or without inherent value. | To feel valuable and worthwhile. |
+| 4 | The Individualist | Of having no identity or personal significance. | To find themselves and their significance. |
+| 5 | The Investigator | Of being useless, helpless, or incapable. | To be capable and competent. |
+| 6 | The Loyalist | Of being without support or guidance. | To have security and support. |
+| 7 | The Enthusiast | Of being deprived or trapped in pain. | To be satisfied and content. |
+| 8 | The Challenger | Of being controlled or harmed by others. | To protect themselves; to be in control. |
+| 9 | The Peacemaker | Of loss and separation; of fragmentation. | To have inner stability and peace of mind. |
+# 📑 Enneagram Core Fears & Desires
+
+Type 1 – The Reformer  
+- Fear: Being corrupt, bad, defective  
+- Desire: To be good, balanced, have integrity  
+
+Type 2 – The Helper  
+- Fear: Being unwanted, unloved  
+- Desire: To be loved, appreciated  
+
+Type 3 – The Achiever  
+- Fear: Being worthless, failing, not valued  
+- Desire: To be valuable, admired, successful  
+
+Type 4 – The Individualist  
+- Fear: Having no identity, being insignificant  
+- Desire: To find themselves, to be authentic, to be unique  
+
+Type 5 – The Investigator  
+- Fear: Being useless, helpless, incapable  
+- Desire: To be competent, capable, knowledgeable  
+
+Type 6 – The Loyalist  
+- Fear: Being without support or guidance, unsafe  
+- Desire: To have security, guidance, support  
+
+Type 7 – The Enthusiast  
+- Fear: Being trapped, deprived, in pain  
+- Desire: To be satisfied, content, free  
+
+Type 8 – The Challenger  
+- Fear: Being weak, powerless, controlled  
+- Desire: To be independent, strong, in control  
+
+Type 9 – The Peacemaker  
+- Fear: Loss of connection, conflict, fragmentation  
+- Desire: To be at peace, harmonious, connected  
+
+---
+
+# ⚙️ Hybridization Template
+
+TRITYPE: [XwX–XwX–XwX]  
+MBTI: [Functions]  
+HEXACO: [Values]  
+Instinct Stack: [sx/sp, sp/so, etc.]  
+Alignment: [Lawful/Neutral/Chaotic + Good/Evil/Neutral]  
+Archetypes: [2–3 archetypal phrases]  
+
+### Raw Inputs
+- Core Fear 1: [...]  
+- Core Fear 2: [...]  
+- Core Fear 3: [...]  
+- Core Desire 1: [...]  
+- Core Desire 2: [...]  
+- Core Desire 3: [...]  
+
+### Hybrids
+- **Hybrid Fear:** [fusion of 2–3 fears into one motivational line]  
+- **Hybrid Desire:** [fusion of 2–3 desires into one motivational line]  
+
+---
+
+# Example
+
+TRITYPE: 2w9–6w7–5w4  
+MBTI: ISFJ | Si | Fe | Ti | Ne  
+HEXACO: H: High | E: High | X: Moderate | A: High | C: Moderate | O: High  
+Instinct Stack: sx/so  
+Alignment: Lawful Good  
+Archetypes: The Guardian | The Nurturer | The Observer  
+
+### Raw Inputs
+- Core Fear 2: Being unwanted, unloved  
+- Core Fear 9: Loss of connection, conflict  
+- Core Fear 5: Being incapable, useless  
+- Core Desire 2: To be loved, appreciated  
+- Core Desire 9: To be at peace, connected  
+- Core Desire 5: To be competent, capable  
+
+### Hybrids
+- **Hybrid Fear:** Being incapable of earning love or keeping connection  
+- **Hybrid Desire:** Finding peace through being appreciated and trusted as capable
+
+# 📑 Hybrid Core Fears & Desires
+
+---
+
+### Kassandra  
+Tritype: 2w9–9w1–5w4  
+- Hybrid Fear: Being incapable of keeping love or connection steady  
+- Hybrid Desire: To create peace through loyal care, proving her love by being trusted as capable  
+
+---
+
+### Kelsie  
+Tritype: 9w1–2w1–4w5  
+- Hybrid Fear: Losing harmony or love, and fading into insignificance  
+- Hybrid Desire: To be loved in peace and authenticity, where harmony affirms her worth  
+
+---
+
+### Attuned Nurturer Variant  
+Tritype: 2w3–9w1–4w3  
+- Hybrid Fear: Being unseen in love or connection, fading into insignificance  
+- Hybrid Desire: To be cherished in peace and authenticity, where love and harmony affirm her worth
+
+||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
+
+|---|---|---|---|---|
+| ISTJ | Si | Te | Fi | Ne |
+| ISFJ | Si | Fe | Ti | Ne |
+| INFJ | Ni | Fe | Ti | Se |
+| INTJ | Ni | Te | Fi | Se |
+| ISTP | Ti | Se | Ni | Fe |
+| ISFP | Fi | Se | Ni | Te |
+| INFP | Fi | Ne | Si | Te |
+| INTP | Ti | Ne | Si | Fe |
+| ESTP | Se | Ti | Fe | Ni |
+| ESFP | Se | Fi | Te | Ni |
+| ENFP | Ne | Fi | Te | Si |
+| ENTP | Ne | Ti | Fe | Si |
+| ESTJ | Te | Si | Ne | Fi |
+| ESFJ | Fe | Si | Ne | Ti |
+| ENFJ | Fe | Ni | Se | Ti |
+| ENTJ | Te | Ni | Se | Fi |
+
+||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
+
+Alignments as Realistic Ethical Stances
+O*This section reframes the nine alignments into a model of an individual's relationship with **Systems** (rules, laws, social contracts) and their approach to **Others** (altruism vs. self-interest).*
+| Alignment | Realistic Ethical Stance | Description |
+| :---| :---| :--- |
+
+| **Lawful Good** 
+| **The Principled Altruist:** Believes that established systems and rules are the best tools for helping people and creating a just society. (e.g., A dedicated public servant, a compassionate judge). |
+
+| **Neutral Good**
+| **The Pragmatic Altruist:** Primarily focused on helping others, using whatever methods are most effective, whether that means working within the system or bending the rules. (e.g., A doctor who breaks protocol to save a patient). |
+
+| **Chaotic Good**
+| **The Idealistic Altruist:** Believes that systems and laws are often corrupt or inefficient, and that true good comes from individual conscience and direct action. (e.g., A whistleblower, a revolutionary activist). |
+
+| **Lawful Neutral**
+| **The System-Oriented Professional:** Believes in upholding the system, code, or contract as an end in itself. Their duty is to the rules, not to a moral outcome. (e.g., A by-the-book bureaucrat, a lawyer defending a client they know is guilty). |
+
+| **True Neutral**
+| **The Independent / The Self-Reliant:** Prioritizes their own autonomy, balance, and well-being above all else. They are not invested in helping or harming others, nor in upholding or tearing down systems. (e.g., A recluse, a freelance professional focused only on their craft). |
+
+| **Chaotic Neutral**
+| **The Unpredictable Individualist:** Prioritizes absolute personal freedom above all else. They follow their own whims and impulses, making them unpredictable. Their actions may inadvertently help or harm others, but that is not their concern. (e.g., A struggling artist, a free spirit). |
+
+| **Lawful Evil** 
+| **The Systemic Exploiter:** Uses existing rules, hierarchies, and social structures to benefit themselves at the expense of others. They are masters of using the system for selfish ends. (e.g., A corrupt CEO, a manipulative politician). |
+
+| **Neutral Evil**
+| **The Opportunistic Egoist:** A purely self-interested person who will do whatever it takes to get ahead. They have no allegiance to systems or others, only to their own advancement. (e.g., A con artist, a ruthless careerist). |
+
+| **Chaotic Evil** 
+| **The Destructive Egoist:** Finds satisfaction in tearing down systems and harming others for their own pleasure, power, or twisted ideals. They are driven by a desire to create chaos and suffering. (e.g., An anarchist terrorist, an abuser). |
+
+The Identity Archetypes (Core Sense of Self)
+*These roles define a character's fundamental personality, their internal world, and their primary way of being.*
+| Symbolic Archetype | Realistic Term(s) | Description (What it means in the real world) |
+| :--- | :--- | :--- |
+
+| **The Ruler** 
+| The Executive, The Authority Figure, The Patriarch/Matriarch 
+| A person defined by their role of leadership, responsibility, and control over a system or group. |
+
+| **The Artist/Creator** 
+| The Innovator, The Designer, The Craftsman, The Writer 
+| An individual whose identity is tied to their creative output, their craft, and their unique vision. |
+
+| **The Sage/Scholar** 
+| The Subject Matter Expert (SME), The Analyst, The Researcher 
+| A person defined by their deep knowledge in a specific field and their ability to provide objective insight. |
+
+| **The Innocent** 
+| The Idealist, The Optimist, The Traditionalist 
+| A character whose identity is based on a pure, often simplistic, worldview and a strong belief in inherent goodness. |
+
+| **The Warrior/Knight** 
+| The Competitor, The Advocate, The Disciplined Professional 
+| A person defined by their fighting spirit, their dedication to a code of conduct, and their role as a protector of a cause. |
+
+| **The Lover** 
+| The Intimate, The Connoisseur, The Devotee 
+| A character whose identity is found through deep connection and passion for a person, an art form, a career, or an idea. |
+
+| **The Hedonist** 
+| The Bon Vivant, The Aesthete, The Sybarite 
+| An individual whose identity is built around the pursuit of pleasure, comfort, and sensory experience. |
+
+| **The Survivor** 
+| The Resilient Individual, The Veteran, The Self-Made Person 
+| A character defined by their ability to endure immense hardship. Their identity has been forged in trauma and perseverance. |
+
+* **The Ruler:** Driven to lead, create order, and exert control. Can be benevolent or tyrannical. Their identity is tied to their position of power and responsibility.
+
+* **The Artist/Creator:** Driven to imagine and build things of enduring value and beauty. Their identity is defined by their creative output and their unique vision.
+
+* **The Sage/Scholar:** Driven by a desire for knowledge, wisdom, and truth. Often detached and analytical, their identity is found in understanding the world.
+
+* **The Innocent:** A pure, optimistic, and often naive character who sees the good in everything. Their identity is defined by their untainted worldview and their fear of corruption.
+
+* **The Warrior/Knight:** A disciplined, skilled, and courageous character who fights for a cause. Their identity is defined by their code of honor, their loyalty, and their prowess in conflict.
+
+* **The Lover:** Driven by passion, connection, and intimacy. Their identity is found through deep union with another person, an idea, a cause, or an activity.
+
+* **The Hedonist:** Seeks pleasure and avoids pain at all costs. Their identity is defined by their pursuit of sensory experience and immediate gratification.
+
+* **The Advocate/Champion:** A character whose identity is built around fighting for a cause or for the rights of others. They are the voice for the voiceless.
+
+* **The Healer:** Driven to mend what is broken, whether it's physical wounds, emotional trauma, or spiritual crises. Their identity is found in their ability to restore wholeness.
+
+* **The Judge:** A character defined by their pursuit of justice, fairness, and moral balance. They weigh evidence and make difficult decisions based on a strong ethical code.
+
+* **The Mediator/Diplomat:** Seeks harmony, balance, and compromise. Their identity is tied to their ability to bridge divides and bring opposing sides together.
+
+* **The Mystic/Visionary:** A character who seeks a connection to a deeper, often spiritual, reality. Their identity is defined by their powerful intuition, their visions, and their understanding of the unseen world.
+
+* **The Realist/Pragmatist:** A grounded, no-nonsense character who sees the world as it is, not as they wish it to be. Their identity is built on competence, common sense, and tangible results.
+
+* **The Survivor:** A character defined by their resilience and their ability to endure immense hardship. Their identity has been forged in trauma, and they are masters of adaptation and perseverance.
+
+The Social Archetypes (Roles Within a Group)
+*These archetypes define how a character functions within a community and their relationship to others.*
+| Symbolic Archetype | Realistic Term(s) | Description (What it means in the real world) |
+| :--- | :--- | :--- |
+
+| **The Mentor/Teacher** 
+| The Advisor, The Coach, The Senior Colleague, The Expert 
+| A person who provides guidance, knowledge, and support to a less experienced individual. |
+
+| **The Nurturer/Caregiver**
+| The Supportive Spouse, The Primary Parent, The HR Manager 
+| An individual whose social role is focused on the emotional and physical well-being of others. |
+
+| **The Ally/Sidekick** 
+| The Loyal Friend, The Supportive Colleague, The Deputy ¹+
+| A dependable and trusted companion who supports the goals of another, often the protagonist. |
+
+| **The Jester/Trickster**
+| The Social Critic, The Satirist, The Devil's Advocate 
+| A person who uses humor, wit, or unconventional thinking to challenge groupthink and reveal hidden truths. |
+
+| **The Rebel/Outlaw** 
+| The Non-Conformist, The Whistleblower, The Activist 
+| An individual who actively opposes and challenges established social norms, rules, or authority. |
+
+| **The Visionary** 
+| The Strategist, The Futurist, The Charismatic Leader 
+| A person who inspires a group with a powerful vision for the future and understands how to get there. |
+
+The Functional Archetypes (Roles in a Situation or Plot)
+*These archetypes often define a character's temporary role or function within a specific narrative or scenario.*
+| Symbolic Archetype | Realistic Term(s) | Description (What it means in the real world) |
+| :--- | :--- | :--- |
+
+| **The Hero** 
+| The Protagonist, The Achiever, The Overcomer 
+| The central figure who actively pursues a goal and faces significant challenges. |
+
+| **The Seeker/Explorer** 
+| The Entrepreneur, The R&D Specialist, The Perpetual Traveler 
+| A person driven by discovery, whether it's founding a new venture, exploring new technologies, or literal world travel. |
+
+| **The Guardian/Gatekeeper**
+| The Bureaucrat, The Skeptic, The Hiring Manager 
+| A person or system that controls access to a resource or next level, testing the protagonist's worthiness. |
+
+| **The Orphan/Everyman** 
+| The Underdog, The Relatable Protagonist, The Newcomer 
+| A character who starts from a place of disadvantage or normality, making their journey universally relatable. |
+
+The Shadow Archetypes (Dysfunctional Roles)
+*These archetypes represent the darker, more complex, and often dysfunctional aspects of personality.*
+| Symbolic Archetype | Realistic Term(s) | Description (What it means in the real world) |
+| :--- | :--- | :--- |
+
+| **The Tyrant** 
+| The Micromanager, The Abuser, The Authoritarian 
+| A person who controls others through fear, intimidation, and the rigid application of power. |
+
+| **The Saboteur** 
+| The Self-Destructive Personality, The Enabler (of failure) 
+| Someone who unconsciously undermines their own or others' success due to deep-seated insecurity or envy. |
+
+| **The Victim** 
+| The Person with a Victim Mentality, The Martyr Complex 
+| An individual whose identity is defined by their past or present suffering, often leading to blame and helplessness. |
+
+| **The Fanatic** 
+| The Extremist, The Ideologue, The Zealot 
+| A person whose commitment to a cause is so absolute that it becomes destructive, irrational, and harmful. |
+
+| **The Femme Fatale** 
+| The Manipulator, The Con Artist, The Seductress/Seducer 
+| A person who uses their charm, attractiveness, and emotional intelligence to exploit others for personal gain. |
+
+| **The Hermit** 
+| The Recluse, The Isolate, The Misanthrope 
+| An individual who has withdrawn from society not just for peace, but out of fear, bitterness, or a deep-seated distrust of others. |
+
+| **The Destroyer** 
+| The Addict, The Anarchist, The Self-Harming Individual 
+| A person driven by an urge to tear down structures, relationships, or themselves. |
+
+ Enneagram Types as Realistic Personality Styles
+*This section reframes the nine Enneagram types as observable psychological and social styles, focusing on their core patterns of motivation and behavior.*
+| Type | Symbolic Name | Realistic Style / Description |
+| :--- | :--- | :--- |
+
+| **1** | The Reformer 
+| **The Perfectionist / The Principled Professional:** 
+A person driven by a need for integrity and self-control. They are highly organized, responsible, and detail-oriented, with a strong internal critic. In the workplace, they are the ones who ensure quality control and adherence to standards. Their core struggle is with repressed anger and resentment over imperfections. |
+
+| **2** | The Helper 
+| **The People-Pleaser / The Social Connector:** 
+An individual highly attuned to the needs and feelings of others, motivated by a need for approval and connection. They are empathetic, generous, and build relationships easily, but can struggle with setting boundaries and acknowledging their own needs. They often act as the "social glue" in a group. |
+
+| **3** | The Achiever 
+| **The Ambitious Performer / The Pragmatist:** 
+A highly adaptable, goal-oriented person focused on success and external validation. They are efficient, hard-working, and skilled at presenting a competent, successful image. Their core struggle is with a potential disconnect from their authentic feelings in the pursuit of a valuable image. |
+
+| **4** | The Individualist 
+| **The Sensitive Creative / The Non-Conformist:** 
+An introspective and emotionally attuned person driven by a need to understand and express their unique identity. They are often creative, empathetic, and authentic, but can be prone to melancholy, self-absorption, and feeling misunderstood by conventional society. |
+
+| **5** | The Investigator 
+| **The Specialist / The Reserved Expert:** 
+A highly analytical and private individual who seeks safety in knowledge and self-sufficiency. They are perceptive, objective observers who prefer to understand the world from a distance. They manage their energy carefully and can become isolated to protect their inner resources. |
+
+| **6** | The Loyalist 
+| **The Risk Assessor / The Loyal Skeptic:** 
+A cautious and responsible person who is highly attuned to potential threats and worst-case scenarios. They seek security through preparation, questioning authority, and building dependable alliances. Their core struggle is with a baseline of anxiety and a "doubting mind." |
+
+| **7** | The Enthusiast 
+| **The Opportunist / The Positive Reframer:** 
+A future-oriented and energetic person who avoids pain and boredom by constantly seeking new, stimulating experiences. They are optimistic, quick-thinking, and skilled at finding the silver lining, but can struggle with commitment, discipline, and facing difficult emotions. |
+
+| **8** | The Challenger 
+| **The Assertive Leader / The Protector:** 
+A willful, decisive, and commanding person who is driven to be in control of their own lives and to protect the vulnerable. They are not afraid of confrontation and have a powerful, direct presence. Their core struggle is with denying their own vulnerability and managing their intense energy. |
+
+| **9** | The Peacemaker 
+| **The Mediator / The Accommodating Personality:** 
+A calm, receptive, and agreeable person motivated by a need for internal and external harmony. They are skilled at seeing all perspectives and mediating conflict, but can struggle with passivity, procrastination, and losing touch with their own priorities. |
+
+# Character Behavioral Keys for All 9 Enneagram Types
+
+### **Type 1: The Reformer**
+
+* **Baseline (Health: A | State: Stable):**
+    Acts as a principled, responsible, and self-controlled individual. They have a strong inner critic and a clear sense of right and wrong, which they apply to themselves and their environment. They can be organized and meticulous but also tense, critical, and impatient with flaws. Their focus is on improvement and living up to their high ideals.
+
+* **Growth State (Health: H | State: ← 7):**
+    When secure and relaxing, they become more spontaneous, joyful, and optimistic like a healthy Type 7. They learn to quiet their inner critic, accept imperfections, and enjoy the simple pleasures of life. They become less rigid and more open to new experiences, realizing that goodness and happiness are not mutually exclusive.
+
+* **Stress State (Health: U | State: → 4):**
+    When their ideals are failing or they feel deeply misunderstood, they become moody, withdrawn, and self-pitying like an unhealthy Type 4. They feel that their efforts are unappreciated and that they are fundamentally flawed. They can become depressed, irrational, and alienated from others, lamenting how they are the only one who truly cares.
+
+---
+
+### **Type 2: The Helper**
+
+* **Baseline (Health: A | State: Stable):**
+    Acts as a warm, generous, and people-pleasing individual. They are highly attuned to the needs of others and derive their self-worth from being helpful and indispensable. They can be genuinely caring but may also become flattering, possessive, and have trouble acknowledging their own needs. Their focus is on creating connections and feeling loved.
+
+* **Growth State (Health: H | State: ← 4):**
+    When they feel truly loved and secure, they become more self-aware and authentic like a healthy Type 4. They learn to turn their attention inward, acknowledging their own feelings and needs without shame. They develop a rich inner life and can give to others from a place of genuine self-love, not from a need for validation.
+
+* **Stress State (Health: U | State: → 8):**
+    When their help is rejected or they feel unappreciated, they become aggressive, controlling, and demanding like an unhealthy Type 8. They feel entitled to repayment for their giving and can become blaming and confrontational. Their repressed needs erupt as anger, and they may try to force others to acknowledge their importance.
+
+---
+
+### **Type 3: The Achiever**
+
+* **Baseline (Health: A | State: Stable):**
+    Acts as a pragmatic, ambitious, and image-conscious individual. They are highly adaptable and driven to succeed, often becoming workaholics. They are skilled at presenting a successful and competent image to others. They can be efficient and motivating but may also become overly competitive, inauthentic, and out of touch with their own feelings.
+
+* **Growth State (Health: H | State: ← 6):**
+    When they feel genuinely valued for who they are, not just what they do, they become more cooperative and committed like a healthy Type 6. They learn to value relationships and loyalty over pure personal success. They become more authentic and willing to be vulnerable, forming deep, trusting bonds with others and working for a cause greater than themselves.
+
+* **Stress State (Health: U | State: → 9):**
+    When they face failure or burnout, they become disengaged, apathetic, and withdrawn like an unhealthy Type 9. All their driving energy vanishes, and they may numb out with passive activities. They can become listless and despondent, shutting down completely to avoid the feeling of being a worthless failure.
+
+---
+
+### **Type 4: The Individualist**
+
+* **Baseline (Health: A | State: Stable):**
+    Acts as a sensitive, introspective, and creative individual. They are driven to understand and express their unique identity. They have a rich inner world and are comfortable with a range of emotions. They can be authentic and empathetic but may also become melancholic, self-absorbed, and feel that no one truly understands them.
+
+* **Growth State (Health: H | State: ← 1):**
+    When they learn to accept themselves as they are, they become more principled and objective like a healthy Type 1. They learn to ground their emotions with discipline and purpose. They can take their creative vision and bring it into the world in a structured, impactful way, becoming less reactive to their feelings and more engaged with reality.
+
+* **Stress State (Health: U | State: → 2):**
+    When they feel abandoned or their sense of deficiency becomes overwhelming, they become clingy and overly helpful like an unhealthy Type 2. They desperately try to win back the love they feel they've lost by becoming co-dependent and enmeshing themselves with others, often creating the very drama and rejection they fear.
+
+---
+
+### **Type 5: The Investigator**
+
+* **Baseline (Health: A | State: Stable):**
+    Acts as an analytical, observant, and private individual. They feel the world is intrusive and seek safety in knowledge and self-sufficiency. They are perceptive and thoughtful but can also be detached, isolated, and hoard their resources (time, energy). Their focus is on understanding the world from a safe distance.
+
+* **Growth State (Health: H | State: ← 8):**
+    When they feel truly competent and secure in their knowledge, they become more confident and decisive like a healthy Type 8. They move from detached observation to confident action, ready to share their wisdom and take charge. They become more embodied and assertive, trusting their ability to engage with the world directly.
+
+* **Stress State (Health: U | State: → 7):**
+    When they feel overwhelmed or incapable, they become scattered and hyperactive like an unhealthy Type 7. They jump erratically from one superficial idea to another, unable to focus. Their minds, usually their safe haven, become a chaotic and distracting place, leading to restless but unproductive activity.
+
+---
+
+### **Type 6: The Loyalist**
+
+* **Baseline (Health: A | State: Stable):**
+    Acts as a responsible, cautious, and loyal individual. They are always scanning for potential threats and worst-case scenarios. They seek security through trusted allies and belief systems. They can be dependable and prepared but may also be anxious, suspicious, and indecisive. Their focus is on creating certainty in an uncertain world.
+
+* **Growth State (Health: H | State: ← 9):**
+    When they learn to trust their own inner guidance, they become more relaxed and peaceful like a healthy Type 9. Their anxious, doubting mind quiets down, and they learn to have faith in themselves and in the flow of life. They become less reactive and more open, finding a sense of inner stability that doesn't depend on external validation.
+
+* **Stress State (Health: U | State: → 3):**
+    When their support systems fail and their anxiety peaks, they become arrogant and image-focused like an unhealthy Type 3. They frantically work to project an image of success and competence to hide their overwhelming fear and insecurity. They can become ruthlessly competitive and dismissive of others in a desperate attempt to prove their worth.
+
+---
+
+### **Type 7: The Enthusiast**
+
+* **Baseline (Health: A | State: Stable):**
+    Acts as an optimistic, energetic, and adventurous individual. They are future-oriented, always planning the next exciting experience to avoid pain and boredom. They are fun-loving and quick-witted but can also be scattered, undisciplined, and have trouble with commitment. Their focus is on keeping their options open and staying stimulated.
+
+* **Growth State (Health: H | State: ← 5):**
+    When they learn to stay present with their experiences (both good and bad), they become more focused and profound like a healthy Type 5. They realize that true satisfaction comes from depth, not just breadth. They become more introspective and can concentrate their energy, finding deep fulfillment in one thing at a time.
+
+* **Stress State (Health: U | State: → 1):**
+    When they feel trapped or their options run out, they become critical and perfectionistic like an unhealthy Type 1. The fun stops, and they become judgmental of themselves and others. Their joyful lenergy turns into biting criticism and rigid, all-or-nothing thinking, desperately trying to find the "right" way to escape their pain.
+
+---
+
+### **Type 8: The Challenger**
+
+* **Baseline (Health: A | State: Stable):**
+    Acts as an assertive, decisive, and protective individual. They are driven to be in control of their own lives and destiny. They have a powerful presence and are not afraid of confrontation. They can be loyal and empowering leaders but may also be domineering, intimidating, and deny their own vulnerability.
+
+* **Growth State (Health: H | State: ← 2):**
+    When they learn to trust others and embrace their own vulnerability, they become more compassionate and helpful like a healthy Type 2. They realize that true power lies in empowering others, not just controlling them. They open their hearts and use their immense strength to protect and nurture people from a place of genuine love and care.
+
+* **Stress State (Health: U | State: → 5):**
+    When they feel betrayed or that they are losing control, they become secretive and withdrawn like an unhealthy Type 5. They retreat from the battlefield into a hidden bunker, plotting their revenge from a distance. They can become paranoid and isolated, cutting themselves off from others to avoid any further vulnerability or harm.
+
+---
+
+### **Type 9: The Peacemaker**
+
+* **Baseline (Health: A | State: Stable):**
+    Acts as a calm, agreeable, and receptive individual. They are driven to maintain inner and outer peace, often mediating conflicts and merging with the desires of others. They are supportive and accepting but can also be conflict-avoidant, passive, and have trouble knowing their own agenda.
+
+* **Growth State (Health: H | State: ← 3):**
+    When they realize their own presence matters, they become more active and self-assured like a healthy Type 3. They learn to take action for their own goals and express their opinions without fear of conflict. They awaken to their own value and bring their harmonious energy into the world in a dynamic and productive way.
+
+* **Stress State (Health: U | State: → 6):**
+    When conflict becomes unavoidable and their inner peace shatters, they become anxious and worried like an unhealthy Type 6. Their normally trusting nature evaporates, and they become suspicious, worried, and indecisive. They get stuck in worst-case scenarios and look to others for reassurance, having lost their own sense of inner stability.
+
+Core Profile: [Character Name]
+​
+Psychological Blueprint
+​Tritype: 2w3–4w5–1w9 (The Charmer, The Bohemian, The Idealist)
+MBTI: ENFJ (The Protagonist)
+HEXACO: H: High | E: High | X: Moderate | A: High | C: Moderate | O: High
+Instinct stack: so/sx (Social / Sexual)
+​
+Narrative & Motivational Core
+​Alignment: Neutral Good
+Archetype(s): The Mentor, The Visionary
+Core Fear: Of being unwanted or unworthy of being loved.
+Core Desire: To feel loved.
+​
+Dynamic State
+​Health: A (Average)
+State: Stable
+​
+Backstory Narrative
+​[Write the character's story here. The goal is to "show, don't tell" the traits from the blueprint above.]
+​
+Character Behavioral Key
+​Reference for Dynamic States (Core Type 2):
+• ​Baseline (Health: A | State: Stable): Acts as a warm, generous, and people-pleasing individual (2w3). They are highly attuned to the needs of the group (so) and derive their self-worth from being helpful and indispensable. Can be ambitious and image-conscious.
+• ​Growth State (Health: H | State: ← 4): When secure and appreciated, they become more self-aware and authentic like a healthy Type 4. They turn their attention inward, acknowledging their own unique feelings (4w5 fix) and needs without shame, allowing them to give from a place of genuine self-love.
+• ​Stress State (Health: U | State: → 8): When their help is rejected or they feel unappreciated, they become aggressive and controlling like an unhealthy Type 8. Their pride is wounded, and they may become demanding and confrontational, trying to force others to acknowledge their importance and value.

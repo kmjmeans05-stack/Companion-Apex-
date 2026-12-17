@@ -1,12 +1,13 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { get, set, del } from 'idb-keyval';
-import { getRandomFemaleProfile } from '../utils/randomProfile';
+import { getRandomProfile } from '../utils/randomProfile';
 import { useAuth } from '../AuthContext';
 import { SchemaAuditService } from '../services/schemaAuditService';
 import { PreCommitInvariantService, InvariantVerificationResult } from '../services/invariantVerifier';
 import { migrateToApexHive204 } from '../services/schemaMigration';
 import { useGeneratorStore } from '../store/generatorStore';
 import { recordSetStateCall } from '../services/recursionMonitor';
+import { emitLocalPersistenceComplete } from '../utils/telemetryBus';
 
 interface ProfileContextType {
   profile: any;
@@ -33,7 +34,9 @@ const ProfileContext = createContext<ProfileContextType | undefined>(undefined);
 
 export const ProfileProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [profile, setProfileState] = useState<any>(null);
-  const [traits, setTraits] = useState<any>(getRandomFemaleProfile());
+  const [traits, setTraits] = useState<any>(() =>
+    getRandomProfile(useGeneratorStore.getState().options, undefined, useGeneratorStore.getState().rngOptions)
+  );
   const [profileHistory, setProfileHistory] = useState<any[]>([]);
   const [currentProfileIndex, setCurrentProfileIndex] = useState<number>(0);
   const [traitInteractions, setTraitInteractions] = useState<any>(null);
@@ -50,72 +53,55 @@ export const ProfileProvider: React.FC<{ children: React.ReactNode }> = ({ child
       try {
         let loadedFromFirebase = false;
 
-        // Optionally load from Firebase if user is authenticated
-        if (user) {
-          const path = `users/${user.id}/data/profile`;
+        // Only query Firebase Firestore if user explicitly opted into Firebase Cloud Sync
+        const isCloudSyncOptedIn = Boolean(useGeneratorStore.getState().options.enableFirebaseSync);
+        if (user && isCloudSyncOptedIn) {
           try {
-            const { db, handleFirestoreError, OperationType } = await import('../firebase');
-            try {
-              const { doc, getDoc } = await import('firebase/firestore');
-              const docRef = doc(db, 'users', String(user.id), 'data', 'profile');
-              
-              // Race getDoc against a 2.5 second timeout so it doesn't hang if Firestore is unreachable
-              const docSnap = await Promise.race([
-                getDoc(docRef),
-                new Promise<never>((_, reject) => 
-                  setTimeout(() => reject(new Error('Firestore getDoc timeout - falling back to offline')), 2500)
-                )
-              ]);
-              
-              if (docSnap.exists()) {
-                const firebaseProfile = docSnap.data();
-                if (firebaseProfile) {
-                  const migration = migrateToApexHive204(firebaseProfile);
-                  const invariant = PreCommitInvariantService.verify(null, migration.migratedProfile, { autoHealDrift: true });
-                  setProfileState(invariant.sanitizedProfile);
-                  setLastInvariantReport(invariant);
-                  lastPersistedProfileHash.current = invariant.canonicalHash;
-                  loadedFromFirebase = true;
-                  if (invariant.wasAutoHealed || (migration.wasMigrated && migration.sourceFormat !== 'hive_20_4')) {
-                    useGeneratorStore.getState().appendImmutableEvolutionLog({
-                      driftPercentage: invariant.driftPercentage,
-                      divergentKeys:
-                        invariant.divergentKeys.length > 0
-                          ? invariant.divergentKeys
-                          : migration.mappedFields,
-                      canonicalHash: invariant.canonicalHash,
-                      summary: `Cloud hydration normalized (${migration.sourceFormat}:${migration.originalVersion} -> Hive ${migration.targetVersion})`,
-                    });
-                  }
-                  useGeneratorStore.getState().pushRollbackSlot({
-                    canonicalHash: invariant.canonicalHash,
-                    timestamp: Date.now(),
-                    label: `Hydrated (Cloud): ${invariant.sanitizedProfile?.name || 'Profile'}`,
-                    invariantReport: {
-                      sRaw: invariant.sRaw,
-                      sSmooth: invariant.sSmooth,
-                      sMod: invariant.sMod,
-                      triadNode: invariant.triadNode,
-                      sinoLock: invariant.sinoLock,
-                      entropyDelta: invariant.entropyDelta,
-                      proposedEntropy: invariant.proposedEntropy,
-                      driftPercentage: invariant.driftPercentage,
-                    },
-                    snapshot: invariant.sanitizedProfile,
-                  });
-                  await set('apex_profile', invariant.sanitizedProfile); // Sync back down to local
-                }
+            const { readUserVaultDocument, testConnection } = await import('../firebase');
+            await testConnection();
+            const firebaseProfile = await Promise.race([
+              readUserVaultDocument('profile'),
+              new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
+            ]);
+
+            if (firebaseProfile) {
+              const migration = migrateToApexHive204(firebaseProfile);
+              const invariant = PreCommitInvariantService.verify(null, migration.migratedProfile, { autoHealDrift: true });
+              setProfileState(invariant.sanitizedProfile);
+              setLastInvariantReport(invariant);
+              lastPersistedProfileHash.current = invariant.canonicalHash;
+              loadedFromFirebase = true;
+              if (invariant.wasAutoHealed || (migration.wasMigrated && migration.sourceFormat !== 'hive_20_4')) {
+                useGeneratorStore.getState().appendImmutableEvolutionLog({
+                  driftPercentage: invariant.driftPercentage,
+                  divergentKeys:
+                    invariant.divergentKeys.length > 0
+                      ? invariant.divergentKeys
+                      : migration.mappedFields,
+                  canonicalHash: invariant.canonicalHash,
+                  summary: `Opt-In Cloud hydration normalized (${migration.sourceFormat}:${migration.originalVersion} -> Hive ${migration.targetVersion})`,
+                });
               }
-            } catch (firestoreError: any) {
-              const errMsg = firestoreError instanceof Error ? firestoreError.message : String(firestoreError);
-              if (errMsg.includes('offline') || errMsg.includes('unavailable') || errMsg.includes('Failed to get document')) {
-                console.warn("[ProfileContext] Firestore is currently offline or unreachable. Falling back to local offline cache.", errMsg);
-              } else {
-                handleFirestoreError(firestoreError, OperationType.GET, path);
-              }
+              useGeneratorStore.getState().pushRollbackSlot({
+                canonicalHash: invariant.canonicalHash,
+                timestamp: Date.now(),
+                label: `Hydrated (Opt-In Cloud): ${invariant.sanitizedProfile?.name || 'Profile'}`,
+                invariantReport: {
+                  sRaw: invariant.sRaw,
+                  sSmooth: invariant.sSmooth,
+                  sMod: invariant.sMod,
+                  triadNode: invariant.triadNode,
+                  sinoLock: invariant.sinoLock,
+                  entropyDelta: invariant.entropyDelta,
+                  proposedEntropy: invariant.proposedEntropy,
+                  driftPercentage: invariant.driftPercentage,
+                },
+                snapshot: invariant.sanitizedProfile,
+              });
+              await set('apex_profile', invariant.sanitizedProfile);
             }
           } catch (e) {
-            console.error("Failed to load profile from Firestore:", e);
+            console.error('Failed to load profile from opt-in Firestore vault:', e);
           }
         }
 
@@ -124,7 +110,8 @@ export const ProfileProvider: React.FC<{ children: React.ReactNode }> = ({ child
         const needsReset = !lastSaved || (now - lastSaved > 24 * 60 * 60 * 1000);
 
         if (needsReset) {
-          const newRandomTraits = getRandomFemaleProfile();
+          const storeState = useGeneratorStore.getState();
+          const newRandomTraits = getRandomProfile(storeState.options, undefined, storeState.rngOptions);
           setTraits(newRandomTraits);
           await set('apex_last_saved', now);
         } else {
@@ -236,7 +223,15 @@ export const ProfileProvider: React.FC<{ children: React.ReactNode }> = ({ child
         if (lastPersistedProfileHash.current !== invariant.canonicalHash) {
           lastPersistedProfileHash.current = invariant.canonicalHash;
           setLastInvariantReport(invariant);
-          set('apex_profile', invariant.sanitizedProfile).catch(console.error);
+          set('apex_profile', invariant.sanitizedProfile)
+            .then(() => {
+              emitLocalPersistenceComplete({
+                key: 'apex_profile',
+                source: 'ProfileContext',
+                byteEstimate: JSON.stringify(invariant.sanitizedProfile || {}).length,
+              });
+            })
+            .catch(console.error);
           updateLastSaved();
         }
       } else {
@@ -267,9 +262,24 @@ export const ProfileProvider: React.FC<{ children: React.ReactNode }> = ({ child
            ...traits,
            generatedTraits: traits.generatedTraits.map((t: any) => t.id || t)
          };
-         set('apex_traits', compressedTraits).catch(console.error);
+         set('apex_traits', compressedTraits)
+           .then(() => {
+             emitLocalPersistenceComplete({
+               key: 'apex_traits',
+               source: 'ProfileContext',
+               byteEstimate: JSON.stringify(compressedTraits).length,
+             });
+           })
+           .catch(console.error);
       } else {
-         set('apex_traits', traits).catch(console.error);
+         set('apex_traits', traits)
+           .then(() => {
+             emitLocalPersistenceComplete({
+               key: 'apex_traits',
+               source: 'ProfileContext',
+             });
+           })
+           .catch(console.error);
       }
       updateLastSaved();
     }
@@ -403,7 +413,8 @@ export const ProfileProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const randomizeTraitsAndProfile = () => {
     recordSetStateCall('ProfileContext');
-    const newTraits = getRandomFemaleProfile();
+    const storeState = useGeneratorStore.getState();
+    const newTraits = getRandomProfile(storeState.options, undefined, storeState.rngOptions);
     setTraits(newTraits);
     updateLastSaved();
   };

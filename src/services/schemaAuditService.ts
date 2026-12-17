@@ -16,6 +16,7 @@ export const GENERATOR_OPTIONS_SCHEMA: Record<keyof GeneratorOptions, AuditPrope
   useThinking: { type: 'boolean' },
   complexity: { type: 'string', allowedValues: ['low', 'medium', 'high', 'extreme'] },
   theme: { type: 'string' },
+  genderPreference: { type: 'string', allowedValues: ['any', 'female', 'male', 'non-binary'] },
   customRules: { type: 'string' },
   squeezeboxCompression: { type: 'string', allowedValues: ['minimal', 'standard', 'extreme', 'advanced'] },
   logicBurgerStrictness: { type: 'string', allowedValues: ['flexible', 'strict', 'absolute'] },
@@ -44,6 +45,7 @@ export const GENERATOR_OPTIONS_SCHEMA: Record<keyof GeneratorOptions, AuditPrope
     ]
   },
   isLocalMode: { type: 'boolean' },
+  enableFirebaseSync: { type: 'boolean' },
   customApiKey: { type: 'string' },
   isAutoSyncActive: { type: 'boolean' },
   sessionBudget: { type: 'number', min: 0 },
@@ -74,7 +76,8 @@ export const SUPPORTED_PRNG_ALGORITHMS = [
 
 export const RNG_OPTIONS_SCHEMA: Record<keyof RngOptions, AuditProperty> = {
   seed: { type: 'string' },
-  distribution: { type: 'string', allowedValues: ['uniform', 'normal'] },
+  baselineVersion: { type: 'string', allowedValues: ['apex-baseline-v20.4', 'apex-baseline-v21.0'] },
+  distribution: { type: 'string', allowedValues: ['uniform', 'normal', 'gaussian', 'pareto', 'sigmoid'] },
   algorithm: { type: 'string', allowedValues: SUPPORTED_PRNG_ALGORITHMS },
   minAge: { type: 'number', min: 0 },
   maxAge: { type: 'number', min: 0 },
@@ -126,7 +129,8 @@ const DEFAULT_OPTIONS: GeneratorOptions = {
   advancedCompression: false,
   useGoogleSearch: false,
   compilerModel: 'gemini-3.1-pro-preview',
-  isLocalMode: false,
+  isLocalMode: true,
+  enableFirebaseSync: false,
   isAutoSyncActive: true,
   sessionBudget: 30000,
   engineMode: 'v20_4',
@@ -141,6 +145,7 @@ const DEFAULT_OPTIONS: GeneratorOptions = {
 
 const DEFAULT_RNG_OPTIONS: RngOptions = {
   seed: '',
+  baselineVersion: 'apex-baseline-v20.4',
   distribution: 'uniform',
   algorithm: 'mulberry32',
   minAge: 18,
@@ -156,12 +161,56 @@ const DEFAULT_RNG_OPTIONS: RngOptions = {
   sValue: 0.85,
   traitGating: {
     enabled: true,
+    gatingSourceMode: 'deterministic_custom',
+    deterministicGatingMode: 'deterministic_custom',
+    customNoiseFloor: 0.05,
     mathematicalThreshold: 0.75,
     enforcePrerequisites: true,
     enforceExclusions: true,
     somaticDriftTolerance: 0.2,
     physicalDirectiveWeight: 0.5,
-    psychologicalDirectiveWeight: 0.5
+    psychologicalDirectiveWeight: 0.5,
+    sigmoidMidpoint: 0.50,
+    sigmoidSlopeOverride: 8.0,
+    anomalyTriggerCutoff: 0.90,
+    anomalyDecayRate: 3.0,
+    anomalyPreserveRate: 0.05,
+    baseVarianceNoise: 0.20,
+    preferredTraitBoost: 1.65,
+    rarityWeights: { common: 0.60, rare: 0.25, epic: 0.10, legendary: 0.05 },
+    categoryWeights: {
+      Personality: 1.0,
+      Quirk: 1.0,
+      Flaw: 1.0,
+      Skill: 1.0,
+      Background: 1.0,
+      Motivation: 1.0,
+      Fear: 1.0
+    },
+    thermodynamics: {
+      recoveryDecayLambda: 0.035,
+      turnTaxLockTurns: 3,
+      turnTaxFrictionMultiplier: 0.85,
+      elevatedStressThreshold: 40,
+      criticalStressThreshold: 70,
+      gutLockStabilityCutoff: 0.35,
+      heartFlowStabilityCutoff: 0.75,
+      avoidanceBaseline: 0.20,
+      dynamicFrictionBaseline: 0.15
+    },
+    secondaryBulkheadThresholds: {
+      headMin: 0.35,
+      gutMax: 0.35,
+      structuralDriftCutoff: 0.14,
+      failsafeDriftCutoff: 0.25
+    },
+    modules: {
+      enableWeightCoefficients: true,
+      enableSigmoidCalibration: true,
+      enableThermodynamicRecovery: true,
+      enableTurnTaxLock: true,
+      enableStressDependencyFilter: true
+    }
   }
 };
 

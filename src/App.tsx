@@ -3,43 +3,59 @@
  * SPDX-License-Identifier: MIT
  */
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { Generator } from './components/Generator';
-import { ProfileDisplay } from './components/ProfileDisplay';
-import { Chatbot } from './components/Chatbot';
-import { Simulation } from './components/Simulation';
-import { SavedProfiles } from './components/SavedProfiles';
-import { NumericRNG } from './components/NumericRNG';
-import { TraitCentrifuge } from './components/TraitCentrifuge';
-import { ScenarioGenerator } from './components/ScenarioGenerator';
-import { UserGuide } from './components/UserGuide';
 import { TokenMonitor } from './components/TokenMonitor';
 import { BillingMonitor } from './components/BillingMonitor';
 import { HiveDashboard } from './components/HiveDashboard';
 import { Tooltip } from './components/Tooltip';
-import { CommandPalette } from './components/CommandPalette';
 import { FloatingDeltaOverlay } from './components/FloatingDeltaOverlay';
 import { EvolutionaryImpactToast } from './components/EvolutionaryImpactToast';
 import { EntropyWarningToast } from './components/EntropyWarningToast';
-import { ConflictResolutionOverlay } from './components/ConflictResolutionOverlay';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 
 import { ProfileProvider, useProfile } from './contexts/ProfileContext';
 import { DeterministicUIProvider } from './contexts/DeterministicUIContext';
-import { useGeneratorStore } from './store/generatorStore';
+import { useGeneratorStore, mergeTraitGatingConfig } from './store/generatorStore';
 import { SchemaAuditService } from './services/schemaAuditService';
-import { RefreshCw, CheckCircle2, AlertTriangle, CloudOff, DatabaseZap, Cloud, Zap, Sigma, GitCompare, Activity } from 'lucide-react';
+import { RefreshCw, CheckCircle2, AlertTriangle, CloudOff, DatabaseZap, Cloud, Zap, Sigma, GitCompare, Activity, ShieldCheck, Archive } from 'lucide-react';
 
-import { SettingsModal } from './components/SettingsModal';
-import { ALFlowDashboard } from './components/ALFlowDashboard';
-import { SinoLockMatrixViewer } from './components/SinoLockMatrixViewer';
-import { LogicFormulaManifestModal } from './components/LogicFormulaManifestModal';
-import { SinoHysteresisTelemetryInspector } from './components/SinoHysteresisTelemetryInspector';
-import { WorkspaceSyncTab } from './components/WorkspaceSyncTab';
+import { SomaticHysteresisSparkline } from './components/SomaticHysteresisSparkline';
+import { FloatingQuickActionBar } from './components/FloatingQuickActionBar';
 import { useSchemaVersionValidation } from './hooks/useSchemaVersionValidation';
+
+// Lazy-loaded tabs & modals to prevent massive initial HTTP module bursts
+const ProfileDisplay = lazy(() => import('./components/ProfileDisplay').then((m) => ({ default: m.ProfileDisplay })));
+const Chatbot = lazy(() => import('./components/Chatbot').then((m) => ({ default: m.Chatbot })));
+const Simulation = lazy(() => import('./components/Simulation').then((m) => ({ default: m.Simulation })));
+const SavedProfiles = lazy(() => import('./components/SavedProfiles').then((m) => ({ default: m.SavedProfiles })));
+const NumericRNG = lazy(() => import('./components/NumericRNG').then((m) => ({ default: m.NumericRNG })));
+const TraitCentrifuge = lazy(() => import('./components/TraitCentrifuge').then((m) => ({ default: m.TraitCentrifuge })));
+const ScenarioGenerator = lazy(() => import('./components/ScenarioGenerator').then((m) => ({ default: m.ScenarioGenerator })));
+const UserGuide = lazy(() => import('./components/UserGuide').then((m) => ({ default: m.UserGuide })));
+const ALFlowDashboard = lazy(() => import('./components/ALFlowDashboard').then((m) => ({ default: m.ALFlowDashboard })));
+const SinoLockMatrixViewer = lazy(() => import('./components/SinoLockMatrixViewer').then((m) => ({ default: m.SinoLockMatrixViewer })));
+const WorkspaceSyncTab = lazy(() => import('./components/WorkspaceSyncTab').then((m) => ({ default: m.WorkspaceSyncTab })));
+const CommandPalette = lazy(() => import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })));
+const ConflictResolutionOverlay = lazy(() => import('./components/ConflictResolutionOverlay').then((m) => ({ default: m.ConflictResolutionOverlay })));
+const SettingsModal = lazy(() => import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })));
+const LogicFormulaManifestModal = lazy(() => import('./components/LogicFormulaManifestModal').then((m) => ({ default: m.LogicFormulaManifestModal })));
+const SinoHysteresisTelemetryInspector = lazy(() => import('./components/SinoHysteresisTelemetryInspector').then((m) => ({ default: m.SinoHysteresisTelemetryInspector })));
+const TraitEntropyArchiveModal = lazy(() => import('./components/TraitEntropyArchiveModal').then((m) => ({ default: m.TraitEntropyArchiveModal })));
 import { SyncPipelineMatrix } from './services/syncPipelineMatrix';
 import { smoothHysteresisScalar } from './utils/hysteresisSmoothing';
+import { DeterministicSnapshotter } from './services/deterministicSnapshotter';
+import { TraitEntropyArchivePipeline } from './services/traitEntropyArchivePipeline';
+import { runLocalFirstArchitectureAudit, LocalFirstAuditReport } from './services/localFirstAuditService';
+import { PreCommitInvariantService } from './services/invariantVerifier';
+import {
+  emitLocalPersistenceComplete,
+  onLocalPersistenceComplete,
+  onOpenHysteresisDrawer,
+  emitEntropyRecalcTrigger,
+  HysteresisDrawerOpenDetail,
+} from './utils/telemetryBus';
 
 function AppContent() {
   const [activeTab, setActiveTab] = useState('generator');
@@ -47,14 +63,21 @@ function AppContent() {
   const [showSyncConflict, setShowSyncConflict] = useState(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [isFormulaManifestOpen, setIsFormulaManifestOpen] = useState(false);
+  const prefersReducedMotion = useReducedMotion();
   const [isTelemetryDrawerOpen, setIsTelemetryDrawerOpen] = useState(false);
+  const [drawerHighlightState, setDrawerHighlightState] = useState<HysteresisDrawerOpenDetail | null>(null);
+  const [idbPersistPulseSeq, setIdbPersistPulseSeq] = useState(0);
+  const [isTraitEntropyArchiveOpen, setIsTraitEntropyArchiveOpen] = useState(false);
+  const [localFirstAudit, setLocalFirstAudit] = useState<LocalFirstAuditReport | null>(null);
   const [remoteProfileState, setRemoteProfileState] = useState<any>(null);
   const [localProfileState, setLocalProfileState] = useState<any>(null);
   const [hysteresisLevel, setHysteresisLevel] = useState(0);
   const [hysteresisHistory, setHysteresisHistory] = useState<number[]>(Array(20).fill(0));
   const [hysteresisForecast, setHysteresisForecast] = useState(0);
+  const [isWorkspaceExpanded, setIsWorkspaceExpanded] = useState(false);
+  const [entropyRecalcSeq, setEntropyRecalcSeq] = useState(0);
   const { profile, setProfile, traits, setTraits, profileHistory, setProfileHistory, currentProfileIndex, setCurrentProfileIndex, handleSetProfile, isLoading, isVerifyingHive } = useProfile();
-  const { options, syncStatus, setSyncStatus, addSyncHistory, apiStats, schemaVersion, traitGateManifest, ensureDailyQuestsCurrent } = useGeneratorStore();
+  const { options, rngOptions, syncStatus, setSyncStatus, addSyncHistory, apiStats, schemaVersion, traitGateManifest, ensureDailyQuestsCurrent } = useGeneratorStore();
   const lastSyncedProfileRef = useRef<any>(null);
   const [lastSyncTimestamp, setLastSyncTimestamp] = useState<Date | null>(null);
   const [sessionDataVolume, setSessionDataVolume] = useState<number>(0);
@@ -66,7 +89,62 @@ function AppContent() {
 
   useEffect(() => {
     ensureDailyQuestsCurrent();
+    DeterministicSnapshotter.ensureSessionEpochInitialized().catch(() => {});
   }, [ensureDailyQuestsCurrent]);
+
+  useEffect(() => {
+    runLocalFirstArchitectureAudit().then(setLocalFirstAudit).catch(() => {});
+    if (options.enableFirebaseSync) {
+      import('./firebase').then(({ testConnection }) => {
+        testConnection().catch(() => {});
+      });
+    }
+  }, [options.isLocalMode, options.enableFirebaseSync]);
+
+  useEffect(() => {
+    const unsubPersist = onLocalPersistenceComplete((detail) => {
+      setIdbPersistPulseSeq((prev) => prev + 1);
+      setLastSyncTimestamp(new Date(detail.timestamp));
+      if (detail.byteEstimate > 0) {
+        setSessionDataVolume((prev) => prev + detail.byteEstimate);
+      }
+    });
+    const unsubDrawer = onOpenHysteresisDrawer((detail) => {
+      setDrawerHighlightState(detail);
+      setIsTelemetryDrawerOpen(true);
+    });
+    return () => {
+      unsubPersist();
+      unsubDrawer();
+    };
+  }, []);
+
+  // Debounced deterministic snapshot & somatic entropy log persistence across offline sessions
+  useEffect(() => {
+    if (!profile) return;
+    const timer = setTimeout(() => {
+      const thermo = PreCommitInvariantService.computeThermodynamicStability(profile, 1);
+      DeterministicSnapshotter.captureSnapshot({
+        profile,
+        traits,
+        entropy: options.entropy ?? 60,
+        trust: options.trust ?? 50,
+        hysteresisLevel,
+      }).catch(() => {});
+      TraitEntropyArchivePipeline.appendSomaticEntropyLog({
+        entropy: options.entropy ?? 60,
+        trust: options.trust ?? 50,
+        hysteresisLevel,
+        sRaw: profile?.invariants?.sRaw ?? thermo.sRaw,
+        sSmooth: profile?.invariants?.sSmooth ?? thermo.sSmooth,
+        sMod: profile?.invariants?.sMod ?? thermo.sMod,
+        triadNode: String(profile?.invariants?.triadNode ?? thermo.triadNode),
+        sinoLock: String(profile?.invariants?.sinoLock ?? thermo.sinoLock),
+        eventSource: 'WORKSPACE_MUTATION',
+      }).catch(() => {});
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [profile, traits, options.entropy, options.trust, hysteresisLevel]);
 
   // Deep schema validation against Apex_Hive_Index with 15% auto-evolution threshold
   useSchemaVersionValidation(profile, handleSetProfile);
@@ -83,6 +161,55 @@ function AppContent() {
       setRemoteProfileState(profile || {});
       setShowSyncConflict(true);
     }
+  };
+
+  const mergedTraitGating = mergeTraitGatingConfig(rngOptions?.traitGating);
+  const liveRootThermo = PreCommitInvariantService.computeThermodynamicStability(profile, Math.max(1, entropyRecalcSeq + 1));
+
+  const handleQuickRecalculateEntropy = () => {
+    const nextStep = entropyRecalcSeq + 1;
+    const thermo = PreCommitInvariantService.computeThermodynamicStability(profile, nextStep);
+    const derivedStress = Math.min(
+      100,
+      Math.max(
+        5,
+        Math.round((1 - thermo.sSmooth) * 75 + thermo.entropyNorm * 35)
+      )
+    );
+    const maxStep = Math.max(4, Math.round(14 * (0.5 + mergedTraitGating.somaticDriftTolerance)));
+    const smoothed = smoothHysteresisScalar(
+      hysteresisLevel,
+      derivedStress,
+      hysteresisSlowEmaRef.current,
+      {
+        maxRise: maxStep,
+        maxDrop: Math.round(maxStep * 1.25),
+        min: 0,
+        max: 100,
+      }
+    );
+    hysteresisSlowEmaRef.current = smoothed.nextEmaSlow;
+    setHysteresisLevel(smoothed.value);
+    setHysteresisHistory((prev) => {
+      const nextHist = [...prev.slice(-31), smoothed.value];
+      const windowSlice = nextHist.slice(-5);
+      const sma = windowSlice.reduce((a, b) => a + b, 0) / Math.max(1, windowSlice.length);
+      setHysteresisForecast(Math.min(100, Math.max(0, Math.round(sma))));
+      return nextHist;
+    });
+    setEntropyRecalcSeq(nextStep);
+    TraitEntropyArchivePipeline.appendSomaticEntropyLog({
+      entropy: options.entropy ?? 60,
+      trust: options.trust ?? 50,
+      hysteresisLevel: smoothed.value,
+      sRaw: thermo.sRaw,
+      sSmooth: thermo.sSmooth,
+      sMod: thermo.sMod,
+      triadNode: thermo.triadNode,
+      sinoLock: thermo.sinoLock,
+      eventSource: 'FLOATING_QUICK_RECALC',
+    }).catch(() => {});
+    emitEntropyRecalcTrigger('floating_toolbar');
   };
 
   useEffect(() => {
@@ -272,24 +399,30 @@ function AppContent() {
       const { set: idbSet } = await import('idb-keyval');
       await idbSet('apex_profile', currentProfile);
       await idbSet('apex_last_saved', Date.now());
+      emitLocalPersistenceComplete({
+        key: 'apex_profile',
+        source: 'ForceSync',
+        byteEstimate: JSON.stringify(currentProfile).length,
+      });
 
-      const { auth, db, handleFirestoreError, OperationType } = await import('./firebase');
-      if (auth.currentUser) {
-        const path = `users/${auth.currentUser.uid}/data/profile`;
-        try {
-          const { doc, setDoc } = await import('firebase/firestore');
-          await setDoc(doc(db, 'users', auth.currentUser.uid, 'data', 'profile'), currentProfile);
-        } catch (firestoreError) {
-          handleFirestoreError(firestoreError, OperationType.WRITE, path);
+      if (options.enableFirebaseSync) {
+        const { auth, writeUserVaultDocument } = await import('./firebase');
+        if (auth.currentUser) {
+          await writeUserVaultDocument('profile', 'profile', {
+            ...currentProfile,
+            entropy: options.entropy ?? 60,
+            trust: options.trust ?? 50,
+            stress: hysteresisLevel,
+          });
         }
       }
-      
+
       setLastSyncTimestamp(new Date());
       setSyncStatus('Synced');
       addSyncHistory({ type: 'FORCE_MERGE', status: 'SUCCESS' });
     } catch (e) {
-      console.error("Force sync failed:", e);
-      addSyncHistory({ type: 'FORCE_MERGE', status: 'PENDING' }); // Actually failed, mapping conditionally
+      console.error('Force sync failed:', e);
+      addSyncHistory({ type: 'FORCE_MERGE', status: 'PENDING' });
     }
   };
 
@@ -309,19 +442,13 @@ function AppContent() {
     if (!options.isAutoSyncActive) return;
 
     const interval = setInterval(async () => {
-      if (options.isLocalMode) {
-        setSyncStatus('Disconnected');
-        return;
-      }
-      
       if (writeQueueLockRef.current) return;
       writeQueueLockRef.current = true;
 
       try {
         const currentProfile = latestProfileRef.current || {};
         const lastProfile = lastSyncedProfileRef.current || {};
-        
-        // Quick shallow check to avoid deep diff on identical references
+
         if (currentProfile === lastProfile) {
           writeQueueLockRef.current = false;
           return;
@@ -329,12 +456,12 @@ function AppContent() {
 
         const { performDeepDiffAsync } = await import('./services/deepDiffService');
         const { SyncPipelineMatrix } = await import('./services/syncPipelineMatrix');
-        
+
         SyncPipelineMatrix.logState('Generator Component -> useProfile Context', { currentProfile });
-        
+
         const deltaTemp = await performDeepDiffAsync(currentProfile, lastProfile);
         SyncPipelineMatrix.logState('deepDiffService Evaluation', { delta: deltaTemp });
-        
+
         if (!deltaTemp && lastSyncedProfileRef.current !== null) {
           writeQueueLockRef.current = false;
           return;
@@ -343,63 +470,63 @@ function AppContent() {
         const delta = deltaTemp || {};
         const deltaKeys = Object.keys(delta);
         const now = Date.now();
-        
-        // Cooldown mechanism: if small deltas in <15s window, defer
+
         if (deltaKeys.length <= 5 && now - lastSyncTriggerTimeRef.current < 15000) {
           smallDeltaCountRef.current += 1;
           if (smallDeltaCountRef.current > 1) {
-            console.log('Auto-sync debounced: multiple small deltas detected within 15s window.');
             writeQueueLockRef.current = false;
-            return; // skip write, rely on next interval trigger
+            return;
           }
         } else {
           smallDeltaCountRef.current = 0;
         }
-        
+
         lastSyncTriggerTimeRef.current = now;
-        
+
         if (deltaKeys.length > 5) {
           if (now - lastSnapshotTimeRef.current > 120000) {
-            // Hysteresis breach: Significant divergence detected!
-            console.warn(`Hysteresis Level High: ${deltaKeys.length} fields diverged. Generating recovery snapshot.`);
             const { SchemaAuditService } = await import('./services/schemaAuditService');
             SchemaAuditService.generateRecoverySnapshot(currentProfile);
             lastSnapshotTimeRef.current = now;
           }
 
-          const { auth, db } = await import('./firebase');
-          if (auth.currentUser) {
-            const { doc, getDoc } = await import('firebase/firestore');
-            try {
-              const profileRef = doc(db, 'users', auth.currentUser.uid, 'data', 'profile');
-              const snap = await Promise.race([
-                getDoc(profileRef),
-                new Promise<any>((_, reject) => setTimeout(() => reject(new Error('getDoc timeout')), 2500))
-              ]);
-              if (snap.exists()) {
-                const remoteData = snap.data();
-                const lastVersion = lastSyncedProfileRef.current?._version ?? 0;
-                if (remoteData._version && remoteData._version > lastVersion) {
-                  setRemoteProfileState(remoteData);
-                  setLocalProfileState(currentProfile);
-                  setShowSyncConflict(true);
-                  setSyncStatus('Disconnected');
-                  writeQueueLockRef.current = false;
-                  return; // Stop autosync
+          if (options.enableFirebaseSync) {
+            const { auth, readUserVaultDocument } = await import('./firebase');
+            if (auth.currentUser) {
+              try {
+                const remoteData = await Promise.race([
+                  readUserVaultDocument('profile'),
+                  new Promise<null>((_, reject) =>
+                    setTimeout(() => reject(new Error('readUserVaultDocument timeout')), 2500)
+                  ),
+                ]);
+                if (remoteData) {
+                  const lastVersion = lastSyncedProfileRef.current?._version ?? 0;
+                  if (remoteData._version && remoteData._version > lastVersion) {
+                    setRemoteProfileState(remoteData);
+                    setLocalProfileState(currentProfile);
+                    setShowSyncConflict(true);
+                    setSyncStatus('Disconnected');
+                    writeQueueLockRef.current = false;
+                    return;
+                  }
                 }
+              } catch (e) {
+                console.warn('Skipped remote collision check:', e);
               }
-            } catch (e) {
-              console.error("Failed to fetch remote state for collision check.", e);
             }
           }
         }
 
         setSyncStatus('Pending');
-        
-        const fieldsSynced = Object.keys(delta).length > 0 ? Object.keys(delta).slice(0, 3) : ['entropy', 'trust', 'stress'];
-        const impacts = fieldsSynced.map(field => {
-          let beforeVal: string | number = lastProfile[field] !== undefined ? String(lastProfile[field]).substring(0, 20) : 'None';
-          let afterVal: string | number = currentProfile[field] !== undefined ? String(currentProfile[field]).substring(0, 20) : 'None';
+
+        const fieldsSynced =
+          Object.keys(delta).length > 0 ? Object.keys(delta).slice(0, 3) : ['entropy', 'trust', 'stress'];
+        const impacts = fieldsSynced.map((field) => {
+          const beforeVal: string | number =
+            lastProfile[field] !== undefined ? String(lastProfile[field]).substring(0, 20) : 'None';
+          const afterVal: string | number =
+            currentProfile[field] !== undefined ? String(currentProfile[field]).substring(0, 20) : 'None';
 
           return { field, before: beforeVal, after: afterVal };
         });
@@ -407,88 +534,96 @@ function AppContent() {
         if (currentProfile) {
           try {
             const { set: idbSet, get: idbGet } = await import('idb-keyval');
-            const existingProfile = await idbGet('apex_profile') || {};
-            const currentVersion = lastSyncedProfileRef.current?._version ?? existingProfile?._version ?? currentProfile?._version ?? 0;
+            const existingProfile = (await idbGet('apex_profile')) || {};
+            const currentVersion =
+              lastSyncedProfileRef.current?._version ??
+              existingProfile?._version ??
+              currentProfile?._version ??
+              0;
             const newVersion = currentVersion + 1;
             const mergedProfile = { ...existingProfile, ...delta, _version: newVersion };
             await idbSet('apex_profile', mergedProfile);
             await idbSet('apex_last_saved', Date.now());
-            
+            emitLocalPersistenceComplete({
+              key: 'apex_profile',
+              source: 'AutoSync',
+              byteEstimate: JSON.stringify(delta).length,
+            });
+
             lastSyncedProfileRef.current = { ...mergedProfile };
 
-            const { auth, db, handleFirestoreError, OperationType } = await import('./firebase');
-            const opTimestamp = Date.now();
-            if (auth.currentUser) {
-              const uid = auth.currentUser.uid;
-              const profilePath = `users/${uid}/data/profile`;
-              try {
-                // If offline, enqueue mutation directly for re-application upon reconnection
-                if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            if (options.enableFirebaseSync) {
+              const { auth, writeUserVaultDocument } = await import('./firebase');
+              const opTimestamp = Date.now();
+              if (auth.currentUser) {
+                const uid = auth.currentUser.uid;
+                const profilePath = `users/${uid}/data/profile`;
+                try {
+                  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+                    await SyncPipelineMatrix.enqueueMutation({
+                      type: 'PROFILE_DELTA',
+                      path: profilePath,
+                      payload: mergedProfile,
+                      timestamp: opTimestamp,
+                    });
+                    setSyncStatus('Pending');
+                  } else {
+                    const storeState = useGeneratorStore.getState();
+                    const { SchemaAuditService } = await import('./services/schemaAuditService');
+                    const audit = SchemaAuditService.auditAndSanitize(storeState);
+                    if (!audit.isValid) {
+                      storeState.setOptions(audit.sanitizedState.options);
+                      storeState.setRngOptions(audit.sanitizedState.rngOptions);
+                    }
+
+                    SchemaAuditService.simulateHysteresisImpact(lastProfile, mergedProfile);
+                    await writeUserVaultDocument('profile', 'profile', {
+                      ...mergedProfile,
+                      entropy: options.entropy ?? 60,
+                      trust: options.trust ?? 50,
+                    });
+                    SyncPipelineMatrix.flushRetryQueue().catch(() => {});
+                  }
+                } catch (firestoreError: any) {
                   await SyncPipelineMatrix.enqueueMutation({
                     type: 'PROFILE_DELTA',
                     path: profilePath,
                     payload: mergedProfile,
-                    timestamp: opTimestamp
+                    timestamp: opTimestamp,
                   });
-                  setSyncStatus('Pending');
-                } else {
-                  // SchemaAuditService pre-write verification to prevent database & profile state corruption
-                  const storeState = useGeneratorStore.getState();
-                  const { SchemaAuditService } = await import('./services/schemaAuditService');
-                  const audit = SchemaAuditService.auditAndSanitize(storeState);
-                  if (!audit.isValid) {
-                    console.warn("SchemaAuditService: Type/shape deviations identified prior to Firestore batch sync. Self-healed state active.", audit.errors);
-                    storeState.setOptions(audit.sanitizedState.options);
-                    storeState.setRngOptions(audit.sanitizedState.rngOptions);
-                  }
-
-                  // Simulate Hysteresis impact on upcoming write
-                  SchemaAuditService.simulateHysteresisImpact(lastProfile, mergedProfile);
-
-                  const { doc, writeBatch } = await import('firebase/firestore');
-                  const batch = writeBatch(db);
-                  const profileRef = doc(db, 'users', uid, 'data', 'profile');
-                  
-                  SyncPipelineMatrix.logState('Firebase Persistence Layer Injection', { path: profileRef.path, payload: mergedProfile });
-                  batch.set(profileRef, mergedProfile, { merge: true });
-                  await batch.commit();
-
-                  // After successful commit, attempt to flush any earlier pending offline mutations
-                  SyncPipelineMatrix.flushRetryQueue().catch(() => {});
+                  console.error('Opt-in Firestore auto-sync failed:', firestoreError);
                 }
-              } catch (firestoreError: any) {
-                // Enqueue failed mutation into retry queue with original timestamp
-                await SyncPipelineMatrix.enqueueMutation({
-                  type: 'PROFILE_DELTA',
-                  path: profilePath,
-                  payload: mergedProfile,
-                  timestamp: opTimestamp
-                });
-                handleFirestoreError(firestoreError, OperationType.WRITE, profilePath);
               }
             }
           } catch (e) {
-            console.error("Auto Sync save failed:", e);
+            console.error('Auto Sync save failed:', e);
           }
         }
 
         addSyncHistory({
           type: 'DELTA_BATCH_SYNC',
           status: 'SUCCESS',
-          impacts
+          impacts,
         });
-        
-        setLastSyncTimestamp(new Date());
-        setSessionDataVolume(prev => prev + JSON.stringify(delta).length);
 
+        setLastSyncTimestamp(new Date());
+        setSessionDataVolume((prev) => prev + JSON.stringify(delta).length);
         setSyncStatus('Synced');
       } finally {
         writeQueueLockRef.current = false;
       }
-    }, 15000); // Trigger every 15 seconds, handling debounce internally
-    
+    }, 15000);
+
     return () => clearInterval(interval);
-  }, [options.isAutoSyncActive, options.isLocalMode, setSyncStatus, addSyncHistory]);
+  }, [
+    options.isAutoSyncActive,
+    options.isLocalMode,
+    options.enableFirebaseSync,
+    options.entropy,
+    options.trust,
+    setSyncStatus,
+    addSyncHistory,
+  ]);
 
   if (isVerifyingHive) {
     return (
@@ -522,7 +657,7 @@ function AppContent() {
 
   return (
     <div className="flex h-screen bg-zinc-950 text-zinc-100 font-sans selection:bg-emerald-500/30">
-      <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
+      <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} hysteresisLevel={hysteresisLevel} />
       
       <main className="flex-1 relative overflow-hidden flex flex-col bg-zinc-950">
         {hysteresisForecast > 70 && (
@@ -561,34 +696,62 @@ function AppContent() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {/* Explicit Local-First Architecture Diagnostic Badge & Tooltip */}
             <Tooltip content={
-              <div className="flex flex-col gap-1 text-left font-mono tabular-nums">
-                <span className="font-bold border-b border-zinc-700 pb-1 mb-1">
-                  RUNTIME CONNECTION
-                </span>
-                <span>Mode: {options.isLocalMode ? 'Local Deterministic (Offline)' : 'Cloud AI Proxy'}</span>
-                {!options.isLocalMode && (
-                  <>
-                    <span>Last Latency: {apiStats?.lastLatency || 0} ms</span>
-                    <span>Session Tokens: {(apiStats?.totalTokens || 0).toLocaleString()}</span>
-                  </>
-                )}
+              <div className="flex flex-col gap-1.5 text-left font-mono min-w-[250px]">
+                <div className="font-bold text-emerald-400 border-b border-zinc-700 pb-1 flex items-center gap-1.5">
+                  <ShieldCheck size={13} /> LOCAL-FIRST ARCHITECTURE
+                </div>
+                <p className="text-[11px] text-zinc-300 font-sans leading-snug">
+                  All profile states, trait matrices, and entropy snapshots reside locally in browser storage (IndexedDB + localStorage) with zero cloud telemetry and zero Google Drive syncing.
+                </p>
+                <div className="pt-1 border-t border-zinc-800 space-y-1 text-[10px] tabular-nums">
+                  <div className="flex justify-between">
+                    <span className="text-zinc-400">Primary Vault:</span>
+                    <span className="text-emerald-300">
+                      IndexedDB ({localFirstAudit?.indexedDbKeyCount ?? 0} keys)
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-zinc-400">Google Drive Sync:</span>
+                    <span className="text-emerald-300">Disabled (0 Scopes)</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-zinc-400">Synthesis Engine:</span>
+                    <span className="text-zinc-200">
+                      {options.isLocalMode ? '100% Offline Deterministic' : 'Server-Proxied Hybrid'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-zinc-400">Opt-In Firebase Sync:</span>
+                    <span className={options.enableFirebaseSync ? 'text-cyan-300' : 'text-zinc-400'}>
+                      {options.enableFirebaseSync ? 'Enabled (User Opt-In)' : 'Off (Air-Gapped)'}
+                    </span>
+                  </div>
+                </div>
               </div>
             }>
-              <button 
+              <button
+                type="button"
                 onClick={() => setIsSettingsModalOpen(true)}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-zinc-900 border border-zinc-800 text-[11px] font-mono transition-colors hover:bg-zinc-800 cursor-pointer text-zinc-300 whitespace-nowrap shrink-0"
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-zinc-900 border border-emerald-500/35 text-[11px] font-mono transition-colors hover:bg-zinc-800 cursor-pointer text-emerald-300 whitespace-nowrap shrink-0"
               >
-                <span className={`w-2 h-2 rounded-full ${
-                  options.isLocalMode 
-                    ? 'bg-cyan-400' 
-                    : (apiStats?.lastLatency && apiStats.lastLatency > 3000) 
-                      ? 'bg-amber-500' 
-                      : 'bg-emerald-500'
-                }`} />
-                {options.isLocalMode ? 'LOCAL ENGINE' : 'API STATUS'}
+                <ShieldCheck size={12} className="text-emerald-400" />
+                <span>
+                  {options.enableFirebaseSync ? 'LOCAL-FIRST + FIREBASE' : 'LOCAL-FIRST ARCHITECTURE'}
+                </span>
               </button>
             </Tooltip>
+
+            <button
+              type="button"
+              onClick={() => setIsTraitEntropyArchiveOpen(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-zinc-900 border border-zinc-800 text-[11px] font-mono transition-colors hover:border-cyan-500/40 hover:bg-zinc-800 cursor-pointer text-cyan-300 whitespace-nowrap shrink-0"
+              title="Export or encrypt standalone Trait Matrix & Somatic Entropy JSON Archive"
+            >
+              <Archive size={12} className="text-cyan-400" />
+              JSON ARCHIVE
+            </button>
 
             <button
               onClick={() => setIsFormulaManifestOpen(true)}
@@ -608,17 +771,47 @@ function AppContent() {
               DIFF MATRIX
             </button>
 
-            <button
+            <motion.button
+              type="button"
+              whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
+              transition={{ type: 'spring', stiffness: 460, damping: 28 }}
               onClick={() => setIsTelemetryDrawerOpen(true)}
               className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-zinc-900 border border-zinc-800 text-[11px] font-mono transition-colors hover:border-cyan-500/40 hover:bg-zinc-800 cursor-pointer text-cyan-300 whitespace-nowrap shrink-0"
               title="Open Sino-Lock & Hysteresis Somatic Decay Diagnostic Drawer"
             >
-              <Activity size={12} className="text-cyan-400" />
+              <span className="relative inline-flex h-2 w-2 items-center justify-center">
+                {!prefersReducedMotion && (
+                  <motion.span
+                    animate={{ scale: [0.9, 1.9, 0.9], opacity: [0.75, 0.05, 0.75] }}
+                    transition={{
+                      duration: hysteresisLevel > 70 ? 0.9 : hysteresisLevel > 40 ? 1.4 : 2.3,
+                      repeat: Infinity,
+                      ease: 'easeInOut',
+                    }}
+                    className={`absolute inset-0 rounded-full ${
+                      hysteresisLevel > 70
+                        ? 'bg-rose-400'
+                        : hysteresisLevel > 40
+                          ? 'bg-amber-400'
+                          : 'bg-cyan-400'
+                    }`}
+                  />
+                )}
+                <span
+                  className={`relative inline-block h-1.5 w-1.5 rounded-full ${
+                    hysteresisLevel > 70
+                      ? 'bg-rose-400'
+                      : hysteresisLevel > 40
+                        ? 'bg-amber-400'
+                        : 'bg-cyan-400'
+                  }`}
+                />
+              </span>
               DECAY DRAWER
-            </button>
+            </motion.button>
             
             <Tooltip content={
-              <div className="flex flex-col gap-1.5 text-left font-mono min-w-[200px]">
+              <div className="flex flex-col gap-1.5 text-left font-mono min-w-[200px] tabular-nums">
                 <div className="flex items-center justify-between border-b border-zinc-700 pb-1">
                   <span className="font-bold text-emerald-400 text-xs flex items-center gap-1">
                     <Activity size={12} /> SOMATIC HYSTERESIS
@@ -634,7 +827,7 @@ function AppContent() {
                   </div>
                   <div className="flex justify-between">
                     <span className="text-zinc-400">SMA Forecast (T+1):</span>
-                    <span className={hysteresisForecast > 70 ? 'text-rose-400 font-bold animate-pulse' : 'text-emerald-400 font-bold'}>
+                    <span className={hysteresisForecast > 70 ? 'text-rose-400 font-bold' : 'text-emerald-400 font-bold'}>
                       {Math.round(hysteresisForecast)}% {hysteresisForecast > 70 && hysteresisLevel <= 70 ? '(WARNING)' : ''}
                     </span>
                   </div>
@@ -648,12 +841,12 @@ function AppContent() {
                   <div className="flex items-center gap-2 mb-2 text-[10px] font-bold">
                     {(() => {
                       const last5 = hysteresisHistory.slice(-5);
-                      if (last5.length < 2) return <span className="text-zinc-300">Stable ➖</span>;
+                      if (last5.length < 2) return <span className="text-zinc-300">Stable</span>;
                       const start = last5[0];
                       const end = last5[last5.length - 1];
-                      if (end > start + 10) return <span className="text-rose-400">Escalating 📈</span>;
-                      if (end < start - 10) return <span className="text-emerald-400">Recovering 📉</span>;
-                      return <span className="text-zinc-300">Stable ➖</span>;
+                      if (end > start + 10) return <span className="text-rose-400">Escalating</span>;
+                      if (end < start - 10) return <span className="text-emerald-400">Recovering</span>;
+                      return <span className="text-zinc-300">Stable</span>;
                     })()}
                   </div>
                   <div className="grid grid-cols-3 gap-1 text-[10px] text-center">
@@ -669,13 +862,16 @@ function AppContent() {
                 </div>
               </div>
             }>
-              <button
+              <motion.button
                 type="button"
+                whileHover={prefersReducedMotion ? undefined : { scale: 1.02 }}
+                whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
+                transition={{ type: 'spring', stiffness: 440, damping: 26 }}
                 onClick={() => setIsTelemetryDrawerOpen(true)}
                 className="flex items-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 rounded px-1"
                 title="Click to inspect Sino-Lock & Hysteresis Somatic Stress Decay Drawer"
               >
-                <svg width="60" height="20" className="opacity-80">
+                <svg width="60" height="20" className="opacity-85">
                   <polyline
                     points={hysteresisHistory.map((val, i) => `${i * 3},${20 - (val / 100) * 20}`).join(' ')}
                     fill="none"
@@ -685,41 +881,93 @@ function AppContent() {
                   />
                 </svg>
                 {hysteresisLevel > 40 && (
-                  <div className={`px-2 py-0.5 flex items-center gap-1 rounded transition-colors text-[10px] font-mono font-bold ${
-                    hysteresisLevel > 70 ? 'bg-red-500/20 text-red-400 border border-red-500/50 animate-pulse' : 'bg-amber-500/20 text-amber-400 border border-amber-500/50'
-                  }`}>
+                  <motion.div
+                    initial={prefersReducedMotion ? false : { scale: 0.9, opacity: 0 }}
+                    animate={
+                      prefersReducedMotion
+                        ? { scale: 1, opacity: 1 }
+                        : hysteresisLevel > 70
+                          ? { scale: [1, 1.07, 1], opacity: 1 }
+                          : { scale: 1, opacity: 1 }
+                    }
+                    transition={
+                      hysteresisLevel > 70 && !prefersReducedMotion
+                        ? { type: 'spring', stiffness: 360, damping: 16, repeat: Infinity, repeatDelay: 0.8 }
+                        : { type: 'spring', stiffness: 420, damping: 28 }
+                    }
+                    className={`px-2 py-0.5 flex items-center gap-1 rounded text-[10px] font-mono font-bold tabular-nums ${
+                      hysteresisLevel > 70
+                        ? 'bg-red-500/20 text-red-400 border border-red-500/50'
+                        : 'bg-amber-500/20 text-amber-400 border border-amber-500/50'
+                    }`}
+                  >
                     <AlertTriangle size={10} /> {Math.round(hysteresisLevel)}%
-                  </div>
+                  </motion.div>
                 )}
                 {hysteresisForecast > 70 && hysteresisLevel <= 70 && (
-                  <div className="px-2 py-0.5 flex items-center gap-1 rounded transition-colors text-[10px] font-mono font-bold bg-rose-500/20 text-rose-400 border border-rose-500/50 animate-pulse">
+                  <motion.div
+                    initial={prefersReducedMotion ? false : { scale: 0.9, opacity: 0 }}
+                    animate={prefersReducedMotion ? { opacity: 1 } : { scale: [1, 1.06, 1], opacity: 1 }}
+                    transition={{ type: 'spring', stiffness: 380, damping: 20, repeat: Infinity, repeatDelay: 1.0 }}
+                    className="px-2 py-0.5 flex items-center gap-1 rounded text-[10px] font-mono font-bold tabular-nums bg-rose-500/20 text-rose-400 border border-rose-500/50"
+                  >
                     <Activity size={10} /> PREDICTED: {Math.round(hysteresisForecast)}%
-                  </div>
+                  </motion.div>
                 )}
-              </button>
+              </motion.button>
             </Tooltip>
             <HiveDashboard />
             <BillingMonitor />
             <TokenMonitor />
-            {options.isAutoSyncActive && !options.isLocalMode && (
-              <span className="hidden xl:flex text-[10px] font-mono text-emerald-400/80 items-center gap-1 whitespace-nowrap">
-                <RefreshCw size={10} className="animate-spin text-emerald-400" />
-                AUTO-SYNC
+            {options.isAutoSyncActive && options.enableFirebaseSync && (
+              <span className="hidden xl:flex text-[10px] font-mono text-cyan-400/90 items-center gap-1 whitespace-nowrap">
+                <RefreshCw size={10} className="animate-spin text-cyan-400" />
+                CLOUD-SYNC
               </span>
             )}
 
-            <Tooltip content={<div className="text-center font-mono space-y-1"><div>Last Synced: <span className="text-zinc-300">{lastSyncTimestamp ? lastSyncTimestamp.toLocaleTimeString() : 'Never'}</span></div><div>Session Vol: <span className="text-zinc-300">{(sessionDataVolume / 1024).toFixed(2)} KB</span></div></div>}>
-              <div className={`flex items-center gap-2 px-3 py-1 rounded-md border font-mono text-[10px] font-bold transition-all cursor-help ${
-                options.isLocalMode
-                  ? 'bg-red-500/10 border-red-500/20 text-red-400'
-                  : syncStatus === 'Pending'
-                  ? 'bg-amber-500/15 border-amber-500/35 text-amber-400 animate-pulse'
-                  : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
-              }`}>
-                {options.isLocalMode ? (
+            <Tooltip content={<div className="text-center font-mono space-y-1 tabular-nums"><div>Local IndexedDB Sync: <span className="text-emerald-300">Active ({idbPersistPulseSeq} commits)</span></div><div>Last Checkpoint: <span className="text-zinc-300">{lastSyncTimestamp ? lastSyncTimestamp.toLocaleTimeString() : 'Ready'}</span></div><div>Session Vol: <span className="text-zinc-300">{(sessionDataVolume / 1024).toFixed(2)} KB</span></div></div>}>
+              <motion.div
+                key={`idb-vault-badge-${idbPersistPulseSeq}`}
+                initial={
+                  prefersReducedMotion || idbPersistPulseSeq === 0
+                    ? false
+                    : { scale: 1.09, opacity: 0.92 }
+                }
+                animate={{ scale: 1, opacity: 1 }}
+                transition={
+                  prefersReducedMotion
+                    ? { duration: 0.1 }
+                    : { type: 'spring', stiffness: 460, damping: 20, mass: 0.75 }
+                }
+                className={`flex items-center gap-2 px-3 py-1 rounded-md border font-mono text-[10px] font-bold transition-colors cursor-help whitespace-nowrap tabular-nums ${
+                  !options.enableFirebaseSync
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                    : syncStatus === 'Pending'
+                      ? 'bg-amber-500/15 border-amber-500/35 text-amber-400'
+                      : 'bg-cyan-500/10 border-cyan-500/25 text-cyan-300'
+                }`}
+              >
+                {!options.enableFirebaseSync ? (
                   <>
-                    <CloudOff size={12} className="text-red-400" />
-                    <span>DISCONNECTED (LOCAL_MODE)</span>
+                    <motion.span
+                      key={`idb-icon-${idbPersistPulseSeq}`}
+                      initial={
+                        prefersReducedMotion || idbPersistPulseSeq === 0
+                          ? false
+                          : { scale: 1.32, rotate: -10 }
+                      }
+                      animate={{ scale: 1, rotate: 0 }}
+                      transition={
+                        prefersReducedMotion
+                          ? { duration: 0.1 }
+                          : { type: 'spring', stiffness: 500, damping: 18 }
+                      }
+                      className="inline-flex items-center"
+                    >
+                      <CheckCircle2 size={12} className="text-emerald-400" />
+                    </motion.span>
+                    <span>INDEXEDDB VAULT</span>
                   </>
                 ) : syncStatus === 'Pending' ? (
                   <>
@@ -728,16 +976,53 @@ function AppContent() {
                   </>
                 ) : (
                   <>
-                    <CheckCircle2 size={12} className="text-emerald-400" />
-                    <span>APEX HIVE SYNCED</span>
+                    <Cloud size={12} className="text-cyan-400" />
+                    <span>FIREBASE SYNCED</span>
                   </>
                 )}
-              </div>
+              </motion.div>
             </Tooltip>
           </div>
         </header>
 
-        <div className="flex-1 relative">
+        {/* Embedded Real-Time D3 SVG Somatic Hysteresis & Stress-Spike Sparkline */}
+        <SomaticHysteresisSparkline
+          history={hysteresisHistory}
+          currentLevel={hysteresisLevel}
+          forecastLevel={hysteresisForecast}
+          elevatedThreshold={mergedTraitGating.thermodynamics?.elevatedStressThreshold ?? 40}
+          criticalThreshold={mergedTraitGating.thermodynamics?.criticalStressThreshold ?? 70}
+          recoveryLambda={mergedTraitGating.thermodynamics?.recoveryDecayLambda ?? 0.035}
+          activeSinoLock={liveRootThermo.sinoLock}
+          activeTriadNode={liveRootThermo.triadNode}
+          recalcSeq={entropyRecalcSeq}
+          onInspectDrawer={() => {
+            setDrawerHighlightState({
+              highlightSinoDependencies: true,
+              sinoLock: liveRootThermo.sinoLock,
+              triadNode: liveRootThermo.triadNode,
+              source: 'D3 Root Sparkline',
+            });
+            setIsTelemetryDrawerOpen(true);
+          }}
+        />
+
+        <motion.div
+          layout
+          transition={
+            prefersReducedMotion
+              ? { duration: 0.1 }
+              : { type: 'spring', stiffness: 360, damping: 32 }
+          }
+          className="flex-1 relative"
+        >
+          <Suspense
+            fallback={
+              <div className="absolute inset-0 flex items-center justify-center bg-zinc-950/80 text-xs font-mono text-emerald-400">
+                Loading workspace module...
+              </div>
+            }
+          >
           <AnimatePresence mode="wait">
             {activeTab === 'generator' && (
               <motion.div
@@ -746,9 +1031,19 @@ function AppContent() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -20 }}
                 transition={{ duration: 0.2 }}
-                className="absolute inset-0 p-8 overflow-y-auto"
+                className={`absolute inset-0 overflow-y-auto transition-all ${
+                  isWorkspaceExpanded ? 'p-4 sm:p-5' : 'p-8'
+                }`}
               >
-                <Generator profile={profile} setProfile={(p) => handleSetProfile(p, true)} setActiveTab={setActiveTab} traits={traits} setTraits={setTraits} />
+                <Generator
+                  profile={profile}
+                  setProfile={(p) => handleSetProfile(p, true)}
+                  setActiveTab={setActiveTab}
+                  traits={traits}
+                  setTraits={setTraits}
+                  isWorkspaceExpanded={isWorkspaceExpanded}
+                  onToggleWorkspaceExpanded={() => setIsWorkspaceExpanded((prev) => !prev)}
+                />
               </motion.div>
             )}
           
@@ -921,29 +1216,51 @@ function AppContent() {
           )}
         </AnimatePresence>
         
-        <SettingsModal 
-          isOpen={isSettingsModalOpen} 
-          onClose={() => setIsSettingsModalOpen(false)} 
-        />
+        {isSettingsModalOpen && (
+          <SettingsModal 
+            isOpen={isSettingsModalOpen} 
+            onClose={() => setIsSettingsModalOpen(false)} 
+          />
+        )}
         
-        <LogicFormulaManifestModal
-          isOpen={isFormulaManifestOpen}
-          onClose={() => setIsFormulaManifestOpen(false)}
-        />
+        {isFormulaManifestOpen && (
+          <LogicFormulaManifestModal
+            isOpen={isFormulaManifestOpen}
+            onClose={() => setIsFormulaManifestOpen(false)}
+          />
+        )}
 
-        <SinoHysteresisTelemetryInspector
-          mode="drawer"
-          isOpen={isTelemetryDrawerOpen}
-          onClose={() => setIsTelemetryDrawerOpen(false)}
-          onNavigateTab={setActiveTab}
-        />
+        {isTelemetryDrawerOpen && (
+          <SinoHysteresisTelemetryInspector
+            mode="drawer"
+            isOpen={isTelemetryDrawerOpen}
+            onClose={() => {
+              setIsTelemetryDrawerOpen(false);
+              setDrawerHighlightState(null);
+            }}
+            onNavigateTab={setActiveTab}
+            highlightSinoDependencies={Boolean(drawerHighlightState?.highlightSinoDependencies)}
+            focusedSinoLock={drawerHighlightState?.sinoLock || null}
+            highlightSourceLabel={drawerHighlightState?.source || null}
+          />
+        )}
+
+        {isTraitEntropyArchiveOpen && (
+          <TraitEntropyArchiveModal
+            isOpen={isTraitEntropyArchiveOpen}
+            onClose={() => setIsTraitEntropyArchiveOpen(false)}
+            hysteresisLevel={hysteresisLevel}
+          />
+        )}
         
-        <CommandPalette 
-          isOpen={isCommandPaletteOpen}
-          onClose={() => setIsCommandPaletteOpen(false)}
-          onNavigate={(tab) => setActiveTab(tab)}
-          onForceSync={triggerForceSync}
-        />
+        {isCommandPaletteOpen && (
+          <CommandPalette 
+            isOpen={isCommandPaletteOpen}
+            onClose={() => setIsCommandPaletteOpen(false)}
+            onNavigate={(tab) => setActiveTab(tab)}
+            onForceSync={triggerForceSync}
+          />
+        )}
         <FloatingDeltaOverlay />
         <EvolutionaryImpactToast />
         <EntropyWarningToast />
@@ -953,7 +1270,6 @@ function AppContent() {
             localState={localProfileState}
             remoteState={remoteProfileState}
             onResolve={async (mergedState) => {
-              // Deep-merge strategy preserving _version sequence
               const baseVersion = Math.max(localProfileState?._version || 0, remoteProfileState?._version || 0);
               
               const deepMergedState = {
@@ -961,7 +1277,6 @@ function AppContent() {
                 ...localProfileState,
                 ...mergedState,
                 _version: baseVersion + 1,
-                // Ensure Hysteresis/Kinetic markers survive
                 kineticBiomarkers: mergedState.kineticBiomarkers || localProfileState.kineticBiomarkers || remoteProfileState.kineticBiomarkers,
                 interlockingState: mergedState.interlockingState || localProfileState.interlockingState || remoteProfileState.interlockingState,
               };
@@ -970,16 +1285,26 @@ function AppContent() {
               setShowSyncConflict(false);
               setSyncStatus('Pending');
               
-              // Force a sync with merged state
               try {
                 const { set: idbSet } = await import('idb-keyval');
                 await idbSet('apex_profile', deepMergedState);
+                emitLocalPersistenceComplete({
+                  key: 'apex_profile',
+                  source: 'ConflictResolution',
+                  byteEstimate: JSON.stringify(deepMergedState).length,
+                });
                 lastSyncedProfileRef.current = { ...deepMergedState };
 
-                const { auth, db } = await import('./firebase');
-                if (auth.currentUser) {
-                  const { doc, setDoc } = await import('firebase/firestore');
-                  await setDoc(doc(db, 'users', auth.currentUser.uid, 'data', 'profile'), deepMergedState);
+                if (options.enableFirebaseSync) {
+                  const { auth, writeUserVaultDocument } = await import('./firebase');
+                  if (auth.currentUser) {
+                    await writeUserVaultDocument('profile', 'profile', {
+                      ...deepMergedState,
+                      entropy: options.entropy ?? 60,
+                      trust: options.trust ?? 50,
+                      stress: hysteresisLevel,
+                    });
+                  }
                 }
                 setSyncStatus('Synced');
               } catch (e) {
@@ -993,7 +1318,18 @@ function AppContent() {
             }}
           />
         )}
-        </div>
+        {/* Sticky Bottom-Right Floating Quick-Action Toolbar */}
+        <FloatingQuickActionBar
+          onRecalculateEntropy={handleQuickRecalculateEntropy}
+          onToggleHysteresisMonitor={() => setIsTelemetryDrawerOpen((prev) => !prev)}
+          isHysteresisOpen={isTelemetryDrawerOpen}
+          isWorkspaceExpanded={isWorkspaceExpanded}
+          onToggleWorkspaceExpanded={() => setIsWorkspaceExpanded((prev) => !prev)}
+          hysteresisLevel={hysteresisLevel}
+          criticalThreshold={mergedTraitGating.thermodynamics?.criticalStressThreshold ?? 70}
+        />
+          </Suspense>
+        </motion.div>
       </main>
     </div>
   );
